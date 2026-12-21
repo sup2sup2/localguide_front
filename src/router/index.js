@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 // 각 뷰 파일 경로가 기능 브랜치의 소유 범위다.
-// contents: views/contents, auth: views/auth, mypage: views/mypage, courses: views/courses, chat: views/chat
+// contents: views/contents, posts: views/posts, auth: views/auth, mypage: views/mypage, courses: views/courses, chat: views/chat
 const routes = [
   {
     path: '/',
@@ -22,6 +22,26 @@ const routes = [
     component: () => import('@/views/contents/PlaceDetailView.vue'),
     props: true,
     meta: { title: '관광지 정보' },
+  },
+  {
+    path: '/posts/new',
+    name: 'post-new',
+    component: () => import('@/views/posts/LocalPostEditorView.vue'),
+    meta: { title: '노트 쓰기', requiresAuth: true },
+  },
+  {
+    path: '/posts/:postId',
+    name: 'post-detail',
+    component: () => import('@/views/posts/LocalPostDetailView.vue'),
+    props: true,
+    meta: { title: '현지인 노트' },
+  },
+  {
+    path: '/posts/:postId/edit',
+    name: 'post-edit',
+    component: () => import('@/views/posts/LocalPostEditorView.vue'),
+    props: true,
+    meta: { title: '노트 고치기', requiresAuth: true },
   },
   {
     path: '/login',

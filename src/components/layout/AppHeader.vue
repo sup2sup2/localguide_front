@@ -19,7 +19,11 @@ const unreadCount = computed(() => (props.unread ?? badge.unread) || 0)
 const unreadText = computed(() => (unreadCount.value > 99 ? '99+' : String(unreadCount.value)))
 
 const navItems = [
-  { to: '/', label: '둘러보기', match: (p) => p === '/' || p.startsWith('/explore') || p.startsWith('/places') },
+  {
+    to: '/',
+    label: '둘러보기',
+    match: (p) => p === '/' || ['/explore', '/places', '/posts'].some((base) => p.startsWith(base)),
+  },
   { to: '/courses', label: '산책 코스', match: (p) => p.startsWith('/courses') },
   { to: '/chat', label: '채팅', match: (p) => p.startsWith('/chat'), badge: true },
 ]

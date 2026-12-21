@@ -140,7 +140,10 @@ onMounted(() => {
       </section>
 
       <section class="block" aria-labelledby="posts-title" :aria-busy="posts.loading.value ? 'true' : undefined">
-        <h2 id="posts-title" class="block__title">내가 쓴 글</h2>
+        <div class="block__head">
+          <h2 id="posts-title" class="block__title">내가 쓴 글</h2>
+          <RouterLink to="/posts/new" class="block__link">노트 쓰기</RouterLink>
+        </div>
         <ErrorNotice
           v-if="posts.error.value"
           :error="posts.error.value"
@@ -152,7 +155,7 @@ onMounted(() => {
         <p v-else-if="!postList.length" class="block__empty">아직 쓴 글이 없어요.</p>
         <ul v-else class="posts">
           <li v-for="p in postList" :key="p.postId" class="post">
-            <span class="post__title">{{ p.title }}</span>
+            <RouterLink :to="`/posts/${encodeURIComponent(p.postId)}`" class="post__title">{{ p.title }}</RouterLink>
             <span class="post__meta">
               <span>{{ formatDate(p.createdAt) }}에 씀</span>
               <span v-if="p.hidden" class="post__hidden">숨김 처리됨</span>
@@ -311,8 +314,10 @@ onMounted(() => {
 }
 
 .post__title {
-  font-weight: 500;
   min-width: 0;
+  padding-block: 10px;
+  margin-block: -10px; /* 줄 높이는 그대로 두고 누르는 자리만 넓힌다 */
+  font-weight: 500;
 }
 
 .post__meta {

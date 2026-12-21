@@ -55,7 +55,8 @@ vite 8만 보면 `^20.19.0 || >=22.12.0`이지만, 테스트 도구(jsdom 31, vi
 src/
   api/            axios 인스턴스(http.js), 토큰 저장소(token.js), 탭 간 락(lock.js),
                   에러 문구(errors.js), 기능별 API 함수(auth, users, regions, contents,
-                  tourSpots, courses, verification, chat, files)
+                  tourSpots, localPosts, courses, verification, chat, files)
+  assets/         logo.svg(헤더·푸터 로고). 브라우저 탭 아이콘은 public/favicon.svg
   stores/         auth.js(로그인 상태), chatBadge.js(채팅 안 읽음 수)
   router/         라우트 표, 회원 전용 가드, 제목·스크롤 처리
   components/
@@ -63,6 +64,8 @@ src/
     common/       BaseButton, ChipGroup, EmptyState, ErrorNotice, LoadingBlock, PageHeader, ConfirmDialog
     contents/     ContentCard(목록 카드), SearchForm·RegionSelect(동네·키워드 검색), PaginationNav(쪽 이동),
                   exploreQuery.js(둘러보기 조건 ↔ URL 쿼리), regionCache.js(지역 목록 캐시)
+    posts/        PostGallery·PostPhoto(글 사진), PostLikeButton, PostComments·CommentForm·CommentItem,
+                  PostPhotoPicker(사진 고르기), postModel.js(글자 수·사진 제한, 요청 본문)
     map/          MapView(공용 Leaflet 지도), geo.js(좌표 검사, [lng, lat] → [lat, lng] 변환)
   views/          화면(기능별 폴더)
   utils/          format.js(거리·시간·날짜), contentTypes.js(유형 8개), text.js(HTML 제거)
@@ -77,6 +80,7 @@ src/
 | 기능 | 폴더 | 화면 |
 |---|---|---|
 | contents | `src/views/contents/` | `/`, `/explore`, `/places/:spotId` |
+| posts | `src/views/posts/` | `/posts/new`, `/posts/:postId`, `/posts/:postId/edit` |
 | auth | `src/views/auth/` | `/login`, `/signup/agreements` |
 | mypage | `src/views/mypage/` | `/me`, `/me/verification`, `/me/withdraw` |
 | courses | `src/views/courses/` | `/courses`, `/courses/new`, `/courses/:courseId`, `/courses/:courseId/edit` |
@@ -100,6 +104,9 @@ src/
 - 공용 지도 `src/components/map/MapView.vue`: `markers`(`[{lat, lng, label?, title?, variant?: 'default'|'start'|'end'}]`),
   `polyline`(`[[lat, lng], ...]` Leaflet 순서), `height`, `fitPadding`, `label`(지도 영역 이름).
   백엔드 `routePolyline`(`[lng, lat]`)은 `src/components/map/geo.js`의 `toLatLngs()`로 바꿔 넘긴다.
+- 장소 검색 패널 `src/components/courses/PlaceSearchPanel.vue`: 코스 편집 밖에서는 `targets`(`[{value, label}]`)로 넣을 곳을 정한다.
+  하나만 주면 고르는 칩이 사라진다(노트 쓰기에서 사용).
+- 현지인 노트의 새 사진은 저장을 누를 때 올린다. 미리 올리면 글쓰기를 그만둘 때 서버에 파일이 남는다.
 - 관광지 상세의 "이 장소로 코스 만들기"는 `/courses/new?spotId={spotId}`로 간다.
   코스 편집 화면은 이 쿼리를 받으면 `getTourSpot(spotId)` → `tourSpotToStop()`으로 경유지에 넣는다.
 - 둘러보기(`/explore`) 조건은 URL 쿼리 `source`, `sidoCode`, `sigunguCode`, `contentTypeId`, `keyword`, `sort`, `page`로 주고받는다.
