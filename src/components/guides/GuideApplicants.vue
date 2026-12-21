@@ -21,7 +21,7 @@ const emit = defineEmits(['change'])
 const loader = useLoader(() => getGuideApplications(props.recruit.recruitId))
 const list = computed(() => (Array.isArray(loader.data.value) ? loader.data.value : []))
 const active = computed(() => isActive(props.recruit))
-/** 처리할 수 있는 대기 신청 수. 취소했거나 지난 모임이면 더 처리할 것이 없다. */
+/** 처리할 수 있는 대기 신청 수. 취소했거나 지난 투어면 더 처리할 것이 없다. */
 const waiting = computed(() => (active.value ? list.value.filter((a) => a.status === 'PENDING').length : 0))
 const full = computed(() => isFull(props.recruit))
 
@@ -122,7 +122,7 @@ onMounted(loader.load)
     <ConfirmDialog
       v-model:open="confirmOpen"
       :title="`${rejecting?.nickname || ''}님의 신청을 거절할까요?`"
-      message="거절하면 되돌릴 수 없고, 이 회원은 이 모집에 다시 신청할 수 없어요."
+      message="거절하면 되돌릴 수 없고, 이 회원은 이 투어에 다시 신청할 수 없어요."
       confirm-label="거절하기"
       danger
       :loading="!!busyId"

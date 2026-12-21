@@ -1,5 +1,5 @@
 <script setup>
-// 모집 글 상세. 누구나 볼 수 있고, 숨김 글은 쓴 사람에게만 보인다(아니면 404).
+// 투어 상세. 누구나 볼 수 있고, 숨김 글은 쓴 사람에게만 보인다(아니면 404).
 // 글쓴이에게는 관리(수정·마감·취소, 신청자)를, 그 밖에는 참여 신청과 문의를 보여 준다.
 import { computed, nextTick, ref, watch } from 'vue'
 import { cancelGuideRecruit, closeGuideRecruit, getGuideRecruit } from '@/api/guideRecruits'
@@ -19,16 +19,16 @@ const ACTIONS = {
   close: {
     request: closeGuideRecruit,
     title: '모집을 마감할까요?',
-    message: '새 신청을 받지 않고, 다시 열 수 없어요. 이미 받은 신청은 모임 전까지 승인하거나 거절할 수 있어요.',
+    message: '새 신청을 받지 않고, 다시 열 수 없어요. 이미 받은 신청은 투어 전까지 승인하거나 거절할 수 있어요.',
     label: '마감하기',
     done: '모집을 마감했어요.',
   },
   cancel: {
     request: cancelGuideRecruit,
-    title: '모집을 취소할까요?',
+    title: '투어를 취소할까요?',
     message: '채팅방에 취소를 알리고, 받은 참가비는 모두 환불해요. 되돌릴 수 없어요.',
-    label: '모집 취소하기',
-    done: '모집을 취소했어요.',
+    label: '투어 취소하기',
+    done: '투어를 취소했어요.',
   },
 }
 
@@ -102,7 +102,7 @@ watch(
   [recruit, notFound],
   ([r, nf]) => {
     if (r?.title) document.title = `${r.title} | Masil`
-    else if (nf) document.title = '찾는 모집 글이 없어요 | Masil'
+    else if (nf) document.title = '찾는 투어가 없어요 | Masil'
   },
   { immediate: true },
 )
@@ -111,23 +111,23 @@ watch(
 <template>
   <div class="container page guide" :aria-busy="loader.loading.value ? 'true' : undefined">
     <template v-if="notFound">
-      <h1 class="guide__title">찾는 모집 글이 없어요</h1>
-      <p class="guide__missing">지워졌거나 더 이상 보여 주지 않는 글이에요.</p>
-      <BaseButton to="/guides">다른 모집 글 보기</BaseButton>
+      <h1 class="guide__title">찾는 투어가 없어요</h1>
+      <p class="guide__missing">지워졌거나 더 이상 보여 주지 않는 투어예요.</p>
+      <BaseButton to="/guides">다른 투어 보기</BaseButton>
     </template>
 
     <template v-else-if="error && !recruit">
-      <h1 class="sr-only">가이드 모집</h1>
+      <h1 class="sr-only">동네 투어</h1>
       <ErrorNotice :error="error" retry :retrying="loader.loading.value" @retry="loader.load" />
     </template>
 
     <template v-else-if="!recruit">
-      <h1 class="sr-only">가이드 모집</h1>
-      <LoadingBlock :lines="5" label="모집 글을 불러오는 중" />
+      <h1 class="sr-only">동네 투어</h1>
+      <LoadingBlock :lines="5" label="투어를 불러오는 중" />
     </template>
 
     <template v-else>
-      <p v-if="recruit.hidden" class="guide__hidden">숨김 처리된 글이에요. 쓴 사람만 볼 수 있어요.</p>
+      <p v-if="recruit.hidden" class="guide__hidden">숨김 처리된 투어예요. 연 사람만 볼 수 있어요.</p>
       <header class="guide__head">
         <div class="guide__head-text">
           <p class="guide__kind">
@@ -146,7 +146,7 @@ watch(
             수정
           </BaseButton>
           <BaseButton v-if="recruit.status === 'OPEN'" variant="secondary" @click="ask('close')">모집 마감</BaseButton>
-          <BaseButton v-if="isActive(recruit)" variant="ghost" @click="ask('cancel')">모집 취소</BaseButton>
+          <BaseButton v-if="isActive(recruit)" variant="ghost" @click="ask('cancel')">투어 취소</BaseButton>
         </div>
       </header>
       <p class="sr-only" role="status">{{ notice }}</p>
@@ -156,7 +156,7 @@ watch(
         <div class="guide__main">
           <dl class="facts">
             <div>
-              <dt>모임 일시</dt>
+              <dt>투어 일시</dt>
               <dd>{{ formatMeeting(recruit.meetingAt) }}</dd>
             </div>
             <div>
@@ -173,7 +173,7 @@ watch(
             </div>
           </dl>
           <section aria-labelledby="guide-about">
-            <h2 id="guide-about" class="guide__h2">모임 소개</h2>
+            <h2 id="guide-about" class="guide__h2">투어 소개</h2>
             <p class="guide__description">{{ recruit.description }}</p>
           </section>
         </div>
@@ -185,7 +185,7 @@ watch(
 
         <GuideCourse v-if="recruit.course" class="guide__course" :course="recruit.course" />
       </div>
-      <BaseButton class="guide__back" variant="secondary" to="/guides">모집 글 목록으로</BaseButton>
+      <BaseButton class="guide__back" variant="secondary" to="/guides">투어 목록으로</BaseButton>
 
       <ConfirmDialog
         v-model:open="confirmOpen"

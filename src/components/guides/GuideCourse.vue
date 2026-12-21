@@ -1,5 +1,5 @@
 <script setup>
-// 모집 글에 연결한 코스. 지도와 방문 순서를 보여 준다.
+// 투어에 연결한 코스. 지도와 방문 순서를 보여 준다.
 import { computed } from 'vue'
 import BaseButton from '@/components/common/BaseButton.vue'
 import CourseStopList from '@/components/courses/CourseStopList.vue'

@@ -1,5 +1,5 @@
 <script setup>
-// 모집 글 목록 카드. 제목 링크를 카드 전체로 넓혀 어디를 눌러도 상세로 간다.
+// 투어 목록 카드. 제목 링크를 카드 전체로 넓혀 어디를 눌러도 상세로 간다.
 import { computed } from 'vue'
 import GuideStatusTag from './GuideStatusTag.vue'
 import { formatFee, formatMeeting } from './guideModel'

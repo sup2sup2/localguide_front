@@ -42,7 +42,7 @@ describe('표시', () => {
     expect(formatFee(10000)).toBe('10,000원')
   })
 
-  it('마감한 글도 모임 전이면 진행 중이고, 취소했거나 시작했으면 아니다', () => {
+  it('마감한 글도 투어 전이면 진행 중이고, 취소했거나 시작했으면 아니다', () => {
     expect(isActive({ ...RECRUIT, status: 'CLOSED' }, NOW)).toBe(true)
     expect(isActive({ ...RECRUIT, status: 'CANCELED' }, NOW)).toBe(false)
     expect(isActive({ ...RECRUIT, meetingAt: '2026-12-21T12:00:00' }, NOW)).toBe(false)

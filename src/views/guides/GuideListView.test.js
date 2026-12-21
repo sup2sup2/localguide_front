@@ -51,7 +51,7 @@ afterEach(() => {
   wrapper = null
 })
 
-describe('가이드 모집 목록', () => {
+describe('동네 투어 목록', () => {
   it('카드에 상태, 일시, 인원, 참가비를 보이고 상세로 잇는다', async () => {
     const { w } = await mountAt('/guides')
     const card = w.find('.guide-card')
@@ -60,7 +60,7 @@ describe('가이드 모집 목록', () => {
     expect(card.text()).toContain('1/4명')
     expect(card.text()).toContain('10,000원')
     expect(card.find('a').attributes('href')).toBe('/guides/3')
-    expect(w.find('#guides-count').text()).toBe('모집 글 1개')
+    expect(w.find('#guides-count').text()).toBe('투어 1개')
   })
 
   it('상태와 지역을 고르면 주소에 남기고 1쪽부터 다시 찾는다', async () => {
@@ -94,11 +94,11 @@ describe('가이드 모집 목록', () => {
   it('결과가 없으면 조건을 초기화할 수 있다', async () => {
     vi.mocked(getGuideRecruits).mockResolvedValue(page([]))
     const { w, router } = await mountAt('/guides?status=CLOSED')
-    expect(w.text()).toContain('이 조건에 맞는 모집 글이 없어요.')
+    expect(w.text()).toContain('이 조건에 맞는 투어가 없어요.')
     await button(w, '조건 초기화').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/guides')
-    expect(w.text()).toContain('아직 올라온 모집 글이 없어요.')
+    expect(w.text()).toContain('아직 열린 투어가 없어요.')
   })
 
   it('불러오지 못하면 다시 시도할 수 있다', async () => {

@@ -1,4 +1,4 @@
-// 가이드 모집 화면에서 쓰는 순수 함수와 제한 값. 제한은 백엔드 GuideRecruitService·GuideApplicationService와 같다.
+// 동네 투어(백엔드 이름은 guide-recruits, 기획서 이름은 가이드 모집) 화면에서 쓰는 순수 함수와 제한 값. 제한은 백엔드 GuideRecruitService·GuideApplicationService와 같다.
 import { textLength } from '@/components/courses/courseModel'
 import { formatDate, formatTime, parseLocalDateTime, toLocalIsoString } from '@/utils/format'
 
@@ -33,7 +33,7 @@ export function formatFee(amount) {
   return amount > 0 ? `${amount.toLocaleString('ko-KR')}원` : '무료'
 }
 
-/** 모임이 이미 시작했는지. 이때부터 승인·거절·모집 취소를 할 수 없다. */
+/** 투어가 이미 시작했는지. 이때부터 승인·거절·투어 취소를 할 수 없다. */
 export function hasStarted(recruit, now = new Date()) {
   const at = parseLocalDateTime(recruit?.meetingAt)
   return !!at && at.getTime() <= now.getTime()
@@ -43,7 +43,7 @@ export function isFull(recruit) {
   return recruit.approvedCount >= recruit.maxParticipants
 }
 
-/** 취소하지 않았고 모임 전인지(마감한 글 포함). 승인·거절·모집 취소·신청 취소를 할 수 있는 때다. */
+/** 취소하지 않았고 투어 전인지(마감한 글 포함). 승인·거절·투어 취소·신청 취소를 할 수 있는 때다. */
 export function isActive(recruit, now = new Date()) {
   return recruit.status !== 'CANCELED' && !hasStarted(recruit, now)
 }
@@ -130,7 +130,7 @@ export function validateGuide(form, { recruit = null, now = new Date() } = {}) {
   put('meetingPlace', textProblem(form.meetingPlace, PLACE_MAX, '모이는 곳', '을'))
 
   const at = parseLocalDateTime(form.meetingAt)
-  if (!at) errors.meetingAt = '모임 일시를 입력해 주세요.'
+  if (!at) errors.meetingAt = '투어 일시를 입력해 주세요.'
   else if (!sameMeeting(form, recruit) && at.getTime() <= now.getTime()) {
     errors.meetingAt = '지금보다 뒤의 시각을 골라 주세요.'
   }

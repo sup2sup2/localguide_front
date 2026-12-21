@@ -47,14 +47,14 @@ const cancelable = computed(() => active.value && ['PENDING', 'APPROVED'].includ
 
 /** 지금 신청할 수 없는 이유. 할 수 있으면 빈 문자열. */
 const closedReason = computed(() => {
-  if (props.recruit.status === 'CANCELED') return '가이드가 취소한 모집이에요.'
-  if (hasStarted(props.recruit)) return '모임 일시가 지났어요.'
-  if (props.recruit.status === 'CLOSED') return '마감된 모집이에요.'
+  if (props.recruit.status === 'CANCELED') return '가이드가 취소한 투어예요.'
+  if (hasStarted(props.recruit)) return '투어 일시가 지났어요.'
+  if (props.recruit.status === 'CLOSED') return '모집이 마감된 투어예요.'
   return isFull(props.recruit) ? '정원이 가득 찼어요. 자리가 나면 신청할 수 있어요.' : ''
 })
 
 const stateText = computed(() => {
-  if (applied.value === 'REJECTED') return '가이드가 신청을 거절했어요. 이 모집에는 다시 신청할 수 없어요.'
+  if (applied.value === 'REJECTED') return '가이드가 신청을 거절했어요. 이 투어에는 다시 신청할 수 없어요.'
   if (!active.value) return closedReason.value
   if (applied.value === 'PENDING') return '신청했어요. 가이드의 승인을 기다리고 있어요.'
   return '참여가 확정됐어요. 참여자 채팅방에서 이야기를 나눠 보세요.'

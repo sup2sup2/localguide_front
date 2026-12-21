@@ -60,7 +60,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('모집 글 쓰기', () => {
+describe('투어 열기', () => {
   it.each([
     ['인증한 적 없음', { verified: false, expired: null }, '현지인 인증이 필요해요'],
     ['만료', { verified: false, expired: true }, '현지인 인증이 만료됐어요'],
@@ -77,17 +77,17 @@ describe('모집 글 쓰기', () => {
     await submit(w)
     expect(createGuideRecruit).not.toHaveBeenCalled()
     expect(w.findAll('.field__error').map((e) => e.text())).toEqual([
-      '제목을 입력해 주세요.', '소개를 입력해 주세요.', '모임 일시를 입력해 주세요.', '모이는 곳을 입력해 주세요.',
+      '제목을 입력해 주세요.', '소개를 입력해 주세요.', '투어 일시를 입력해 주세요.', '모이는 곳을 입력해 주세요.',
     ])
     expect(document.activeElement).toBe(field(w, '제목').element)
   })
 
   it('인증한 동네로 등록하고 상세로 간다', async () => {
     const { w, router } = await mountAt('/guides/new')
-    expect(w.text()).toContain('서울특별시 종로구 모집 글이에요.')
+    expect(w.text()).toContain('서울특별시 종로구 투어예요.')
     await field(w, '제목').setValue('성곽길 산책')
     await field(w, '소개').setValue('천천히 걸어요')
-    await field(w, '모임 일시').setValue('2099-12-25T10:00')
+    await field(w, '투어 일시').setValue('2099-12-25T10:00')
     await field(w, '모이는 곳').setValue('창의문 앞')
     await field(w, '정원(명)').setValue('6')
     await field(w, '한 사람 참가비(원)').setValue('5000')
@@ -105,7 +105,7 @@ describe('모집 글 쓰기', () => {
     const { w } = await mountAt('/guides/new')
     await field(w, '제목').setValue('성곽길 산책')
     await field(w, '소개').setValue('천천히 걸어요')
-    await field(w, '모임 일시').setValue('2099-12-25T10:00')
+    await field(w, '투어 일시').setValue('2099-12-25T10:00')
     await field(w, '모이는 곳').setValue('창의문 앞')
     await submit(w)
     expect(w.find('.save [role="alert"]').text()).toContain('현지인 인증이 필요해요')
@@ -122,10 +122,10 @@ describe('모집 글 쓰기', () => {
   })
 })
 
-describe('모집 글 고치기', () => {
+describe('투어 고치기', () => {
   it('저장된 값을 채우고, 바꾸지 않은 일시는 초까지 그대로 보낸다', async () => {
     const { w, router } = await mountAt('/guides/3/edit')
-    expect(field(w, '모임 일시').element.value).toBe('2099-12-25T10:00')
+    expect(field(w, '투어 일시').element.value).toBe('2099-12-25T10:00')
     expect(field(w, '연결할 내 코스').element.value).toBe('5')
     await field(w, '제목').setValue('새 제목')
     await field(w, '연결할 내 코스').setValue('')
@@ -141,7 +141,7 @@ describe('모집 글 고치기', () => {
     vi.mocked(getGuideRecruit).mockResolvedValue({ ...RECRUIT, approvedCount: 2 })
     const { w } = await mountAt('/guides/3/edit')
     expect(w.text()).toContain('승인한 참여자가 2명 있어')
-    for (const label of ['모임 일시', '모이는 곳', '한 사람 참가비(원)']) {
+    for (const label of ['투어 일시', '모이는 곳', '한 사람 참가비(원)']) {
       expect(field(w, label).attributes('disabled')).toBeDefined()
     }
     await field(w, '정원(명)').setValue('1')
@@ -165,7 +165,7 @@ describe('모집 글 고치기', () => {
   it('취소한 글은 고칠 수 없고, 남의 글이면 상세로 보낸다', async () => {
     vi.mocked(getGuideRecruit).mockResolvedValue({ ...RECRUIT, status: 'CANCELED' })
     const { w } = await mountAt('/guides/3/edit')
-    expect(w.text()).toContain('고칠 수 없는 글이에요')
+    expect(w.text()).toContain('고칠 수 없는 투어예요')
     wrapper.unmount()
     vi.mocked(getGuideRecruit).mockResolvedValue({ ...RECRUIT, editable: false })
     const { router } = await mountAt('/guides/3/edit')

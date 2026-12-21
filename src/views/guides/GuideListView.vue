@@ -1,5 +1,5 @@
 <script setup>
-// 가이드 모집 목록(공개). 조건은 URL 쿼리에 두고(뒤로 가기·새로고침에도 같은 결과) 화면은 쿼리에서 다시 읽는다.
+// 동네 투어 목록(공개). 조건은 URL 쿼리에 두고(뒤로 가기·새로고침에도 같은 결과) 화면은 쿼리에서 다시 읽는다.
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getGuideRecruits } from '@/api/guideRecruits'
@@ -32,7 +32,7 @@ const loader = useLoader(async () => {
 const result = computed(() => (loader.data.value?.id === key.value ? loader.data.value.result : null))
 const items = computed(() => result.value?.content || [])
 const totalPages = computed(() => Math.min(result.value?.totalPages || 0, PAGE_MAX))
-const countText = computed(() => (result.value ? `모집 글 ${result.value.totalElements.toLocaleString('ko-KR')}개` : ''))
+const countText = computed(() => (result.value ? `투어 ${result.value.totalElements.toLocaleString('ko-KR')}개` : ''))
 
 const heading = ref(null)
 
@@ -71,9 +71,9 @@ watch(result, (r) => {
   <div class="guides">
     <div class="guides__band">
       <div class="container guides__band-inner">
-        <PageHeader title="가이드 모집" description="동네를 잘 아는 현지인과 함께 걸어 보세요.">
+        <PageHeader title="동네 투어" description="동네를 잘 아는 현지인과 함께 걸어 보세요.">
           <template #actions>
-            <BaseButton to="/guides/new" variant="secondary">모집 글 쓰기</BaseButton>
+            <BaseButton to="/guides/new" variant="secondary">투어 열기</BaseButton>
           </template>
         </PageHeader>
         <div class="guides__region" role="group" aria-label="지역">
@@ -91,7 +91,7 @@ watch(result, (r) => {
       <ChipGroup label="모집 상태" :options="STATUS_OPTIONS" :model-value="state.status" @change="update({ status: $event })" />
 
       <section class="guides__results" aria-labelledby="guides-count" :aria-busy="loader.loading.value ? 'true' : undefined">
-        <h2 id="guides-count" ref="heading" class="guides__count" tabindex="-1">{{ countText || '모집 글' }}</h2>
+        <h2 id="guides-count" ref="heading" class="guides__count" tabindex="-1">{{ countText || '투어' }}</h2>
         <p class="sr-only" role="status">{{ countText }}</p>
 
         <ErrorNotice
@@ -101,11 +101,11 @@ watch(result, (r) => {
           :retrying="loader.loading.value"
           @retry="loader.load"
         />
-        <LoadingBlock v-else-if="!result" :lines="4" label="모집 글을 불러오는 중" />
+        <LoadingBlock v-else-if="!result" :lines="4" label="투어를 불러오는 중" />
         <EmptyState
           v-else-if="!items.length"
-          :message="filtered ? '이 조건에 맞는 모집 글이 없어요.' : '아직 올라온 모집 글이 없어요.'"
-          :description="filtered ? '지역이나 모집 상태를 바꿔 보세요.' : '현지인 인증을 했다면 첫 모집 글을 써 보세요.'"
+          :message="filtered ? '이 조건에 맞는 투어가 없어요.' : '아직 열린 투어가 없어요.'"
+          :description="filtered ? '지역이나 모집 상태를 바꿔 보세요.' : '현지인 인증을 했다면 첫 투어를 열어 보세요.'"
           :action-label="filtered ? '조건 초기화' : ''"
           @action="router.push(ownPath)"
         />
@@ -116,7 +116,7 @@ watch(result, (r) => {
         <PaginationNav
           v-if="result && !loader.error.value"
           class="guides__pager"
-          label="모집 글 쪽 이동"
+          label="투어 쪽 이동"
           :page="state.page"
           :total-pages="totalPages"
           :disabled="loader.loading.value"

@@ -101,7 +101,7 @@ afterEach(() => {
   setAccessToken(null)
 })
 
-describe('모집 글 상세', () => {
+describe('투어 상세', () => {
   it('비회원: 내용과 코스를 보고, 신청과 문의는 로그인으로 잇는다', async () => {
     const { w } = await mountView({ course: COURSE }, { loggedIn: false })
     expect(w.find('h1').text()).toBe('성곽길 산책')
@@ -109,7 +109,7 @@ describe('모집 글 상세', () => {
     expect(w.find('.facts').text()).toContain('4명 중 1명 확정')
     expect(w.find('.guide-course').text()).toContain('1.6km, 약 35분')
     expect(w.findAll('a[href="/login?redirect=/guides/3"]').map((a) => a.text())).toEqual(['로그인하고 신청하기', '로그인하고 문의하기'])
-    expect(button(w, '모집 취소')).toBeUndefined()
+    expect(button(w, '투어 취소')).toBeUndefined()
     expect(api.getGuideRecruit).toHaveBeenCalledTimes(1)
     expect(document.title).toBe('성곽길 산책 | Masil')
   })
@@ -121,7 +121,7 @@ describe('모집 글 상세', () => {
     const mounted = mountView()
     vi.mocked(api.getGuideRecruit).mockReset().mockRejectedValue(new ApiError(status, code, 'x'))
     const { w } = await mounted
-    expect(w.find('h1').text()).toBe('찾는 모집 글이 없어요')
+    expect(w.find('h1').text()).toBe('찾는 투어가 없어요')
   })
 
   it('로그아웃하면 다시 읽고 내 신청 상태를 보이지 않는다', async () => {
@@ -173,9 +173,9 @@ describe('참여 신청', () => {
 
   it.each([
     ['정원이 참', { approvedCount: 4 }, '정원이 가득 찼어요'],
-    ['마감', { status: 'CLOSED' }, '마감된 모집이에요'],
-    ['취소', { status: 'CANCELED' }, '가이드가 취소한 모집이에요'],
-    ['모임이 지남', { status: 'CLOSED', meetingAt: '2020-01-01T10:00:00' }, '모임 일시가 지났어요'],
+    ['마감', { status: 'CLOSED' }, '모집이 마감된 투어예요'],
+    ['취소', { status: 'CANCELED' }, '가이드가 취소한 투어예요'],
+    ['투어가 지남', { status: 'CLOSED', meetingAt: '2020-01-01T10:00:00' }, '투어 일시가 지났어요'],
     ['거절됨', { myApplication: application({ status: 'REJECTED' }) }, '다시 신청할 수 없어요'],
   ])('%s: 신청 칸 대신 이유를 보인다', async (_name, over, text) => {
     const { w } = await mountView(over)
@@ -203,7 +203,7 @@ describe('참여 신청', () => {
     expect(w.find('.apply__form').exists()).toBe(true)
   })
 
-  it('가이드에게 문의하면 이 모집의 1:1 대화방으로 간다', async () => {
+  it('가이드에게 문의하면 이 투어의 1:1 대화방으로 간다', async () => {
     vi.mocked(openDirectRoom).mockResolvedValue({ roomId: '77' })
     const { w, router } = await mountView()
     await click(w, '가이드에게 문의하기')
@@ -264,7 +264,7 @@ describe('글쓴이', () => {
     await click(w, '마감하기')
     expect(w.find('.guide__kind').text()).toContain('마감')
     expect(button(w, '모집 마감')).toBeUndefined()
-    expect(button(w, '모집 취소')).toBeDefined()
+    expect(button(w, '투어 취소')).toBeDefined()
     expect(w.findAll('.applicant__actions')).toHaveLength(1)
   })
 
@@ -272,9 +272,9 @@ describe('글쓴이', () => {
     vi.mocked(api.getGuideApplications).mockResolvedValue([application()])
     vi.mocked(api.cancelGuideRecruit).mockResolvedValue({ ...RECRUIT, ...OWN, status: 'CANCELED' })
     const { w } = await mountView(OWN)
-    await click(w, '모집 취소')
+    await click(w, '투어 취소')
     expect(w.text()).toContain('받은 참가비는 모두 환불해요')
-    await click(w, '모집 취소하기')
+    await click(w, '투어 취소하기')
     expect(w.find('.guide__kind').text()).toContain('취소됨')
     expect(w.find('.guide__owner').findAll('a, button')).toHaveLength(0)
     expect(w.findAll('.applicant__actions')).toHaveLength(0)

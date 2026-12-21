@@ -1,5 +1,5 @@
 <script setup>
-// 모집 글 쓰기(/guides/new)와 고치기(/guides/:recruitId/edit). 회원 전용.
+// 투어 열기(/guides/new)와 고치기(/guides/:recruitId/edit). 회원 전용.
 // - 쓰기는 유효한 현지인 인증이 있어야 하고, 인증한 동네의 글만 쓸 수 있다.
 // - 고칠 때는 동네를 바꿀 수 없다. 인증이 만료돼도 내 글은 고칠 수 있고, 취소한 글은 고칠 수 없다.
 // - 승인한 참여자가 있으면 일시·장소·참가비를 잠그고, 정원은 승인 인원까지만 줄일 수 있다.
@@ -190,26 +190,26 @@ watch(() => props.recruitId, init, { immediate: true })
 <template>
   <div class="container page editor">
     <PageHeader
-      :title="isEdit ? '모집 글 고치기' : '모집 글 쓰기'"
-      description="우리 동네를 함께 걸을 사람을 모아 보세요."
+      :title="isEdit ? '투어 고치기' : '투어 열기'"
+      description="우리 동네를 함께 걸을 사람을 만나 보세요."
     />
 
     <div v-if="phase === 'loading'" class="editor__state" aria-busy="true">
-      <LoadingBlock :lines="5" label="글쓰기를 준비하는 중" />
+      <LoadingBlock :lines="5" label="화면을 준비하는 중" />
     </div>
 
     <section v-else-if="phase === 'unverified'" class="editor__state" aria-labelledby="unverified-title">
       <h2 id="unverified-title" class="editor__state-title">
         {{ verification === 'expired' ? '현지인 인증이 만료됐어요' : '현지인 인증이 필요해요' }}
       </h2>
-      <p class="muted">모집 글은 인증한 동네에 대해서만 쓸 수 있어요. 그 동네에 있을 때 위치로 인증해 주세요.</p>
+      <p class="muted">투어는 인증한 동네에서만 열 수 있어요. 그 동네에 있을 때 위치로 인증해 주세요.</p>
       <BaseButton to="/me/verification">현지인 인증하기</BaseButton>
     </section>
 
     <section v-else-if="phase === 'blocked'" class="editor__state" aria-labelledby="blocked-title">
-      <h2 id="blocked-title" class="editor__state-title">고칠 수 없는 글이에요</h2>
-      <p class="muted">취소했거나, 지워졌거나, 내가 쓴 글이 아니에요.</p>
-      <BaseButton to="/guides" variant="secondary">모집 글 목록 보기</BaseButton>
+      <h2 id="blocked-title" class="editor__state-title">고칠 수 없는 투어예요</h2>
+      <p class="muted">취소했거나, 지워졌거나, 내가 연 투어가 아니에요.</p>
+      <BaseButton to="/guides" variant="secondary">투어 목록 보기</BaseButton>
     </section>
 
     <div v-else-if="phase === 'error'" class="editor__state">
@@ -218,9 +218,9 @@ watch(() => props.recruitId, init, { immediate: true })
 
     <form v-else class="editor__body" novalidate @submit.prevent="save">
       <section class="panel" :aria-labelledby="idOf('about')">
-        <h2 :id="idOf('about')" class="panel__title">모임 소개</h2>
+        <h2 :id="idOf('about')" class="panel__title">투어 소개</h2>
         <p class="panel__desc">
-          <strong>{{ region.name }}</strong> 모집 글이에요.<template v-if="isEdit"> 동네는 바꿀 수 없어요.</template>
+          <strong>{{ region.name }}</strong> 투어예요.<template v-if="isEdit"> 동네는 바꿀 수 없어요.</template>
         </p>
         <div class="field">
           <label :for="idOf('title')" class="field__label">제목</label>
@@ -254,12 +254,12 @@ watch(() => props.recruitId, init, { immediate: true })
       </section>
 
       <section class="panel" :aria-labelledby="idOf('meeting')">
-        <h2 :id="idOf('meeting')" class="panel__title">모임 정보</h2>
+        <h2 :id="idOf('meeting')" class="panel__title">투어 정보</h2>
         <p v-if="locked" class="editor__locked">
-          승인한 참여자가 {{ approved }}명 있어 모임 일시, 모이는 곳, 참가비는 바꿀 수 없어요.
+          승인한 참여자가 {{ approved }}명 있어 투어 일시, 모이는 곳, 참가비는 바꿀 수 없어요.
         </p>
         <div class="field">
-          <label :for="idOf('meetingAt')" class="field__label">모임 일시</label>
+          <label :for="idOf('meetingAt')" class="field__label">투어 일시</label>
           <input
             v-bind="fieldAttrs('meetingAt')"
             v-model="form.meetingAt"
@@ -330,7 +330,7 @@ watch(() => props.recruitId, init, { immediate: true })
           @retry="courses.load"
         />
         <LoadingBlock v-else-if="!courses.data.value" class="field" :lines="2" label="내 코스를 불러오는 중" />
-        <p v-else-if="!courseList.length" class="panel__desc">만든 코스가 없어요. 코스 없이도 모집할 수 있어요.</p>
+        <p v-else-if="!courseList.length" class="panel__desc">만든 코스가 없어요. 코스 없이도 투어를 열 수 있어요.</p>
         <div v-else class="field">
           <label :for="idOf('courseId')" class="field__label">연결할 내 코스</label>
           <select v-bind="fieldAttrs('courseId', { hint: true })" v-model="form.courseId" class="input field__input">
@@ -346,7 +346,7 @@ watch(() => props.recruitId, init, { immediate: true })
       <div class="save">
         <ErrorNotice v-if="saveError" :error="saveError" />
         <div class="save__actions">
-          <BaseButton type="submit" :loading="saving">{{ isEdit ? '고친 내용 저장' : '모집 글 올리기' }}</BaseButton>
+          <BaseButton type="submit" :loading="saving">{{ isEdit ? '고친 내용 저장' : '투어 열기' }}</BaseButton>
           <BaseButton variant="ghost" :to="isEdit ? detailPath : '/guides'">취소</BaseButton>
         </div>
       </div>
