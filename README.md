@@ -1,0 +1,91 @@
+# Masil 프런트엔드
+
+동네한바퀴(Masil) 웹 프런트엔드. Vite + Vue 3(JavaScript, `<script setup>`), vue-router, pinia, axios.
+디자인은 6안 "산책 노트"를 따른다(`src/styles/tokens.css`).
+
+## 실행
+
+Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`이 필요하다(`package.json`의 `engines`).
+vite 8만 보면 `^20.19.0 || >=22.12.0`이지만, 테스트 도구(jsdom 31, vitest 5)가 더 높은 버전을 요구한다.
+
+1. 백엔드를 `127.0.0.1:8080`에서 실행한다(백엔드 저장소 README 참고).
+2. 프런트:
+
+   ```bash
+   npm install
+   npm run dev
+   ```
+
+3. 브라우저는 **반드시 `http://localhost:5173`** 으로 연다.
+   다른 주소(예: `127.0.0.1:5173`)로 열면 OAuth 콜백 뒤 돌아오는 주소, 쿠키, Origin 검사가 어긋나
+   로그인이 이어지지 않을 수 있다.
+
+백엔드가 꺼져 있어도 화면은 뜬다. 시작할 때 보내는 refresh가 실패하면 비로그인 상태로 처리한다.
+
+## 프록시 (vite.config.js)
+
+백엔드는 CORS를 열지 않으므로 dev 서버가 같은 출처처럼 프록시한다.
+
+| 경로 | 비고 |
+|---|---|
+| `/api` | REST API (`/api/v1/...`) |
+| `/oauth2/authorization` | 소셜 로그인 시작 |
+| `/login/oauth2/code` | 소셜 로그인 콜백 |
+| `/ws-stomp` | 채팅 STOMP(WebSocket, `ws: true`) |
+
+- **`changeOrigin: false`를 유지한다.** 백엔드는 Origin 헤더를 요청 Host와 비교하고, WebSocket도 같은 출처만 받는다.
+  `true`로 바꾸면 Host가 `127.0.0.1:8080`이 되어 Origin 검사에 걸린다.
+- **`/login` 전체를 프록시하지 않는다.** `/login`, `/login?error=oauth`는 프런트 라우트다.
+
+## 스크립트
+
+| 명령 | 내용 |
+|---|---|
+| `npm run dev` | 개발 서버 (`localhost:5173`) |
+| `npm run build` | 배포용 빌드 (`dist/`) |
+| `npm run preview` | 빌드 결과 미리보기 |
+| `npm run lint` | ESLint (flat config, eslint-plugin-vue) |
+| `npm run test` | Vitest (jsdom) |
+
+## 폴더 구조
+
+```
+src/
+  api/            axios 인스턴스(http.js), 토큰 저장소(token.js), 탭 간 락(lock.js),
+                  에러 문구(errors.js), 기능별 API 함수(auth, users, regions, contents,
+                  tourSpots, courses, verification, chat, files)
+  stores/         auth.js(로그인 상태), chatBadge.js(채팅 안 읽음 수)
+  router/         라우트 표, 회원 전용 가드, 제목·스크롤 처리
+  components/
+    layout/       AppHeader, AppFooter
+    common/       BaseButton, ChipGroup, EmptyState, ErrorNotice, LoadingBlock, PageHeader, ConfirmDialog
+  views/          화면(기능별 폴더)
+  utils/          format.js(거리·시간·날짜), contentTypes.js(유형 8개), text.js(HTML 제거)
+  styles/         tokens.css(디자인 토큰), base.css(리셋·타이포·공통 유틸)
+```
+
+### 기능별 소유 폴더
+
+공통 파일(`api/`, `stores/`, `router/`, `components/`, `utils/`, `styles/`, 설정 파일)은 기반 작업에서 만들었다.
+기능 작업은 자기 폴더의 화면을 채운다. 공통 파일을 바꿔야 하면 따로 알린다.
+
+| 기능 | 폴더 | 화면 |
+|---|---|---|
+| contents | `src/views/contents/` | `/`, `/explore`, `/places/:spotId` |
+| auth | `src/views/auth/` | `/login`, `/signup/agreements` |
+| mypage | `src/views/mypage/` | `/me`, `/me/verification`, `/me/withdraw` |
+| courses | `src/views/courses/` | `/courses`, `/courses/new`, `/courses/:courseId`, `/courses/:courseId/edit` |
+| chat | `src/views/chat/` | `/chat`, `/chat/:roomId` |
+
+## API 사용 메모
+
+- API 함수는 응답 래퍼 `{success, code, message, data}`를 풀어 `data`만 돌려준다. 실패는 `ApiError(status, code, message)`.
+- 화면 문구는 `messageOf(error)`(`src/api/errors.js`)로 만든다.
+- 401이면 refresh 후 1회 재시도한다. refresh는 탭을 포함해 한 번에 하나만 보낸다
+  (동시에 보내면 백엔드가 토큰 재사용으로 보고 세션을 폐기한다). refresh를 직접 부르지 말고 `refreshAccessToken()`을 쓴다.
+- Access 토큰은 메모리에만 둔다(`src/api/token.js`). refresh가 401로 실패할 때만 토큰을 비우고,
+  네트워크 오류·타임아웃·5xx에서는 로그인 상태를 유지한다. refresh 요청의 타임아웃은 60초다.
+- 로딩 영역은 `<LoadingBlock>`(role=status)으로 알리고, `aria-busy`는 내용이 채워질 영역에 직접 둔다.
+- 파일 내려받기는 Bearer가 필요하므로 `<img src>`로 쓰지 말고 `downloadBlob()` → `URL.createObjectURL`(다 쓰면 해제).
+- TourAPI `overview`·`homepage`에는 HTML이 섞여 있다. `v-html` 대신 `stripHtml()`, `extractFirstUrl()`을 쓴다.
+- 지도는 Leaflet + OSM 타일(키 불필요). 경로 `routePolyline`은 `[lng, lat]`이므로 Leaflet에 넣을 때 뒤집는다.

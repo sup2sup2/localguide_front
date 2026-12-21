@@ -1,0 +1,44 @@
+import { http } from './http'
+
+/**
+ * @typedef {Object} TourSpot
+ * @property {string} spotId
+ * @property {string} contentId
+ * @property {number} contentTypeId
+ * @property {string} regionCode
+ * @property {string} regionName
+ * @property {string} title
+ * @property {string|null} addr1
+ * @property {string|null} addr2
+ * @property {number|null} mapx 경도
+ * @property {number|null} mapy 위도
+ * @property {string|null} firstImage
+ * @property {string|null} overview TourAPI 원본 HTML일 수 있음. v-html 금지, utils/text.js로 정리
+ * @property {boolean} overviewUnavailable
+ * @property {string|null} tel
+ * @property {string|null} homepage HTML일 수 있음. utils/text.js의 extractFirstUrl로 href만 꺼낸다
+ */
+
+/**
+ * 관광지 상세(공개).
+ * @param {string} spotId ContentItem.id (source=TOUR)
+ * @returns {Promise<TourSpot>}
+ */
+export function getTourSpot(spotId) {
+  return http.get(`/tour-spots/${encodeURIComponent(spotId)}`)
+}
+
+/**
+ * 관광지를 코스 경유지 형태로 바꾼다.
+ * @param {TourSpot} spot
+ */
+export function tourSpotToStop(spot) {
+  return {
+    sourceType: 'TOUR_API',
+    externalPlaceId: spot.contentId,
+    placeName: spot.title,
+    address: spot.addr1 || null,
+    lat: spot.mapy,
+    lng: spot.mapx,
+  }
+}

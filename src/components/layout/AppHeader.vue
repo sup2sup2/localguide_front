@@ -1,0 +1,353 @@
+<script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import { useChatBadgeStore } from '@/stores/chatBadge'
+
+const props = defineProps({
+  /** 채팅 안 읽음 수. 주지 않으면 chatBadge 스토어 값을 쓴다 */
+  unread: { type: Number, default: null },
+})
+
+const auth = useAuthStore()
+const badge = useChatBadgeStore()
+const route = useRoute()
+const router = useRouter()
+
+const unreadCount = computed(() => (props.unread ?? badge.unread) || 0)
+const unreadText = computed(() => (unreadCount.value > 99 ? '99+' : String(unreadCount.value)))
+
+const navItems = [
+  { to: '/', label: '둘러보기', match: (p) => p === '/' || p.startsWith('/explore') || p.startsWith('/places') },
+  { to: '/courses', label: '산책 코스', match: (p) => p.startsWith('/courses') },
+  { to: '/chat', label: '채팅', match: (p) => p.startsWith('/chat'), badge: true },
+]
+
+function isCurrent(item) {
+  return item.match(route.path)
+}
+
+// 닉네임 메뉴 (disclosure 패턴: 버튼의 aria-expanded + aria-controls, 목록은 일반 링크·버튼)
+const menuOpen = ref(false)
+const menuRoot = ref(null)
+const menuButton = ref(null)
+const menuFirst = ref(null)
+
+async function toggleMenu() {
+  menuOpen.value = !menuOpen.value
+  if (menuOpen.value) {
+    await nextTick()
+    menuFirst.value?.$el?.focus?.()
+  }
+}
+
+function closeMenu({ focusButton = false } = {}) {
+  if (!menuOpen.value) return
+  menuOpen.value = false
+  if (focusButton) menuButton.value?.focus()
+}
+
+function onDocPointer(e) {
+  if (menuOpen.value && menuRoot.value && !menuRoot.value.contains(e.target)) closeMenu()
+}
+
+function onMenuKeydown(e) {
+  if (e.key === 'Escape') {
+    e.stopPropagation()
+    closeMenu({ focusButton: true })
+  }
+}
+
+function onMenuFocusOut(e) {
+  if (menuOpen.value && menuRoot.value && e.relatedTarget && !menuRoot.value.contains(e.relatedTarget)) {
+    closeMenu()
+  }
+}
+
+watch(() => route.fullPath, () => closeMenu())
+
+onMounted(() => document.addEventListener('pointerdown', onDocPointer))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
+
+const loginLink = ref(null)
+
+// 로그아웃하면 로컬 상태가 바로 비워져 메뉴 버튼이 사라진다. 포커스가 body로 빠지지 않게
+// - 회원 전용 화면이면 '/'로 옮긴다(App.vue가 화면 이동 때 main으로 포커스를 옮김).
+// - 그 밖에는 새로 나타난 로그인 링크로 포커스를 옮긴다.
+// 서버 로그아웃 응답은 그 뒤에 기다린다.
+async function onLogout() {
+  menuOpen.value = false
+  const done = auth.logout() // 첫 await 전에 로컬 상태를 비운다
+  if (route.meta.requiresAuth) {
+    router.replace('/')
+  } else {
+    await nextTick()
+    loginLink.value?.$el?.focus?.()
+  }
+  await done
+}
+
+// 로그인 뒤 돌아올 주소. OAuth 완료 표시(login=success)는 다시 들고 가지 않는다.
+const loginTo = computed(() => {
+  if (route.name === 'login' || route.name === 'not-found') return '/login'
+  const query = { ...route.query }
+  delete query.login
+  const here = router.resolve({ path: route.path, query, hash: route.hash }).fullPath
+  if (here === '/') return '/login'
+  return { path: '/login', query: { redirect: here } }
+})
+</script>
+
+<template>
+  <header class="app-header">
+    <div class="container app-header__inner">
+      <RouterLink to="/" class="app-header__logo">Masil</RouterLink>
+
+      <nav class="app-header__nav" aria-label="주 메뉴">
+        <RouterLink
+          v-for="item in navItems"
+          :key="item.to"
+          :to="item.to"
+          class="app-header__link"
+          :class="{ 'is-current': isCurrent(item) }"
+          :aria-current="isCurrent(item) ? 'page' : undefined"
+        >
+          {{ item.label }}
+          <template v-if="item.badge && auth.isLoggedIn && unreadCount > 0">
+            <span class="app-header__badge" aria-hidden="true">{{ unreadText }}</span>
+            <span class="sr-only">, 안 읽은 메시지 {{ unreadText }}개</span>
+          </template>
+        </RouterLink>
+      </nav>
+
+      <div class="app-header__side">
+        <!-- 로그인 확인 전에는 같은 자리를 비워 두어 버튼이 바뀌며 깜빡이지 않게 한다 -->
+        <span v-if="!auth.ready" class="app-header__placeholder" aria-hidden="true"></span>
+
+        <RouterLink v-else-if="!auth.isLoggedIn" ref="loginLink" :to="loginTo" class="app-header__login">
+          로그인
+        </RouterLink>
+
+        <div v-else ref="menuRoot" class="user-menu" @keydown="onMenuKeydown" @focusout="onMenuFocusOut">
+          <button
+            ref="menuButton"
+            type="button"
+            class="user-menu__button"
+            :aria-expanded="menuOpen ? 'true' : 'false'"
+            aria-controls="user-menu-list"
+            @click="toggleMenu"
+          >
+            <span class="user-menu__avatar" aria-hidden="true">{{ (auth.user?.nickname || '회').slice(0, 1) }}</span>
+            <span class="user-menu__name">{{ auth.user?.nickname || '회원' }}</span>
+            <span class="sr-only">님 메뉴</span>
+            <svg class="user-menu__caret" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" />
+            </svg>
+          </button>
+          <ul v-show="menuOpen" id="user-menu-list" class="user-menu__list">
+            <li>
+              <RouterLink ref="menuFirst" to="/me" class="user-menu__item">마이페이지</RouterLink>
+            </li>
+            <li>
+              <button type="button" class="user-menu__item" @click="onLogout">로그아웃</button>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </header>
+</template>
+
+<style scoped>
+.app-header {
+  background: var(--c-white);
+}
+
+.app-header__inner {
+  padding-block: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+}
+
+.app-header__logo {
+  font-family: var(--font-title);
+  font-weight: 700;
+  font-size: 28px;
+  line-height: 1.2;
+  color: var(--c-pine);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+
+.app-header__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  font-weight: 500;
+}
+
+.app-header__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--tap);
+  padding: 6px 0;
+  color: var(--c-ink);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.app-header__link:hover {
+  color: var(--c-pine);
+}
+
+.app-header__link.is-current {
+  color: var(--c-pine);
+  font-weight: 700;
+  border-bottom-color: var(--c-pine);
+}
+
+.app-header__badge {
+  background: var(--c-mustard);
+  color: var(--c-ink);
+  border-radius: var(--r-sm);
+  padding: 0 7px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.app-header__side {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-header__placeholder {
+  display: inline-block;
+  width: 84px;
+  height: var(--tap);
+}
+
+.app-header__login {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 20px;
+  background: var(--c-pine);
+  color: var(--c-white);
+  border-radius: var(--r-sm);
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.app-header__login:hover {
+  background: var(--c-pine-dark);
+  color: var(--c-white);
+}
+
+.user-menu {
+  position: relative;
+}
+
+.user-menu__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-white);
+  color: var(--c-ink);
+  font-weight: 500;
+}
+
+.user-menu__button:hover {
+  border-color: var(--c-pine);
+}
+
+.user-menu__avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--c-tint-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.user-menu__name {
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-menu__list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  min-width: 160px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--c-white);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+  box-shadow: 0 6px 18px rgba(34, 48, 43, 0.08);
+}
+
+.user-menu__item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--c-ink);
+  text-align: left;
+  text-decoration: none;
+}
+
+.user-menu__item:hover {
+  background: var(--c-sage);
+  color: var(--c-ink);
+}
+
+.user-menu__item:disabled {
+  color: var(--c-muted);
+  cursor: progress;
+}
+
+@media (max-width: 640px) {
+  .app-header__inner {
+    padding-block: 10px 4px;
+    column-gap: 12px;
+  }
+
+  .app-header__logo {
+    font-size: 24px;
+  }
+
+  /* 메뉴는 로고·로그인 아래 줄로 내려 한 줄에 놓는다 */
+  .app-header__nav {
+    order: 3;
+    width: 100%;
+    gap: 0 20px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+}
+</style>
