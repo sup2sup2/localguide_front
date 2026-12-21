@@ -10,9 +10,10 @@ import { compactParams } from './params'
  * @property {string} regionName "시도명 시군구명"
  * @property {number} contentTypeId
  * @property {string} address
- * @property {string|null} thumbnailUrl LOCAL은 항상 null
+ * @property {string|null} thumbnailUrl TOUR는 외부 주소, LOCAL은 첫 사진의 다운로드 API 경로
  * @property {string|null} sortAt
  * @property {number|null} likeCount TOUR는 null
+ * @property {number|null} commentCount TOUR는 null. 답글 포함
  */
 
 /**

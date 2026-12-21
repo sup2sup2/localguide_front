@@ -1,7 +1,7 @@
 <script setup>
 // 통합 목록 카드(6안 그리드 카드).
-// - TOUR: 제목 링크를 카드 전체로 넓혀(::after) 카드 어디를 눌러도 /places/:id로 간다. 링크 이름은 제목이다.
-// - LOCAL: 상세 API가 없으므로 링크 없는 article. 좋아요 수를 보여 준다.
+// - 제목 링크를 카드 전체로 넓혀(::after) 카드 어디를 눌러도 상세로 간다. 링크 이름은 제목이다.
+// - TOUR는 /places/:id, LOCAL은 /posts/:id로 간다. LOCAL은 좋아요·댓글 수도 보여 준다.
 // - 이미지는 장식(alt="")이다. 없거나 못 불러오면 틴트로 대신한다.
 import { computed, ref, watch } from 'vue'
 import { contentTypeName, SOURCE_TAG } from '@/utils/contentTypes'
@@ -13,7 +13,6 @@ const props = defineProps({
   headingLevel: { type: Number, default: 3 },
 })
 
-const isTour = computed(() => props.item.source === 'TOUR')
 const isLocal = computed(() => props.item.source === 'LOCAL')
 
 const imageFailed = ref(false)
@@ -25,9 +24,11 @@ watch(
 )
 
 const imageUrl = computed(() => {
-  if (!isTour.value || imageFailed.value) return ''
+  if (imageFailed.value) return ''
   const url = props.item.thumbnailUrl
-  return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : ''
+  // TOUR는 외부 주소, LOCAL은 파일 다운로드 API 경로(공개 글 사진은 로그인 없이 받는다)
+  const allowed = isLocal.value ? /^\/api\/v1\/files\/\d+\/download$/ : /^https?:\/\//i
+  return typeof url === 'string' && allowed.test(url) ? url : ''
 })
 
 const typeName = computed(() => contentTypeName(props.item.contentTypeId))
@@ -38,17 +39,20 @@ const meta = computed(() => {
     const parts = []
     if (props.item.regionName) parts.push(props.item.regionName)
     if (typeof props.item.likeCount === 'number') parts.push(`좋아요 ${props.item.likeCount.toLocaleString('ko-KR')}`)
+    if (typeof props.item.commentCount === 'number') {
+      parts.push(`댓글 ${props.item.commentCount.toLocaleString('ko-KR')}`)
+    }
     return parts.join(', ')
   }
   return props.item.address || props.item.regionName || ''
 })
 
 const headingTag = computed(() => `h${Math.min(Math.max(props.headingLevel, 2), 6)}`)
-const to = computed(() => `/places/${encodeURIComponent(props.item.id)}`)
+const to = computed(() => `/${isLocal.value ? 'posts' : 'places'}/${encodeURIComponent(props.item.id)}`)
 </script>
 
 <template>
-  <article :class="['content-card', { 'content-card--link': isTour }]">
+  <article class="content-card">
     <div
       :class="['content-card__media', isLocal ? 'content-card__media--local' : 'content-card__media--tour']"
       aria-hidden="true"
@@ -69,8 +73,7 @@ const to = computed(() => `/places/${encodeURIComponent(props.item.id)}`)
       <span v-if="typeName" class="content-card__type">{{ typeName }}</span>
     </p>
     <component :is="headingTag" class="content-card__title">
-      <RouterLink v-if="isTour" :to="to" class="content-card__link">{{ item.title }}</RouterLink>
-      <template v-else>{{ item.title }}</template>
+      <RouterLink :to="to" class="content-card__link">{{ item.title }}</RouterLink>
     </component>
     <p v-if="meta" class="content-card__meta">{{ meta }}</p>
   </article>
@@ -140,7 +143,7 @@ const to = computed(() => `/places/${encodeURIComponent(props.item.id)}`)
   border-radius: var(--r-md);
 }
 
-.content-card--link:hover .content-card__link {
+.content-card:hover .content-card__link {
   color: var(--c-pine);
   text-decoration: underline;
   text-underline-offset: 3px;

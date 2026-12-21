@@ -49,6 +49,8 @@ async function mountAt(url) {
     routes: [
       { path: '/explore', component: ExploreView },
       { path: '/places/:spotId', component: Blank },
+      { path: '/posts/new', component: Blank },
+      { path: '/posts/:postId', component: Blank },
     ],
   })
   await router.push(url)
@@ -292,13 +294,13 @@ describe('ExploreView 응답 처리', () => {
     expect(router.currentRoute.value.fullPath).toBe('/explore')
   })
 
-  it('TOUR 카드는 상세로, LOCAL 카드는 링크가 없다', async () => {
+  it('TOUR 카드는 관광지 상세로, LOCAL 카드는 노트 상세로 간다', async () => {
     vi.mocked(getContents).mockResolvedValue(
       pageOf([tour(5, '경복궁'), { ...tour(6, '골목 노트'), source: 'LOCAL', likeCount: 3 }]),
     )
     const { w } = await mountAt('/explore')
     const cards = w.findAll('.content-card')
     expect(cards[0].find('a').attributes('href')).toBe('/places/5')
-    expect(cards[1].find('a').exists()).toBe(false)
+    expect(cards[1].find('a').attributes('href')).toBe('/posts/6')
   })
 })
