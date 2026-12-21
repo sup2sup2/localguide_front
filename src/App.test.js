@@ -153,13 +153,13 @@ const loggedOut = () =>
   vi.mocked(refreshAccessToken).mockRejectedValue(new ApiError(401, 'INVALID_REFRESH_TOKEN', 'x'))
 
 describe('레이아웃', () => {
-  it('비로그인: 건너뛰기 링크, 주 메뉴 3개, 로그인 버튼', async () => {
+  it('비로그인: 건너뛰기 링크, 주 메뉴 4개, 로그인 버튼', async () => {
     loggedOut()
     const wrapper = await mountAt('/')
 
     expect(wrapper.find('a.skip-link').attributes('href')).toBe('#main')
     const nav = wrapper.find('nav[aria-label="주 메뉴"]')
-    expect(nav.findAll('a').map((a) => a.text())).toEqual(['둘러보기', '산책 코스', '채팅'])
+    expect(nav.findAll('a').map((a) => a.text())).toEqual(['둘러보기', '산책 코스', '가이드 모집', '채팅'])
     expect(nav.find('a[aria-current="page"]').text()).toBe('둘러보기')
     expect(wrapper.find('.app-header__login').text()).toBe('로그인')
     expect(wrapper.text()).toContain('한국관광공사 TourAPI')

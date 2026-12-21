@@ -1,0 +1,174 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+vi.mock('@/api/users', () => ({ getMyCourses: vi.fn() }))
+vi.mock('@/api/verification', () => ({ getMyVerification: vi.fn() }))
+vi.mock('@/api/guideRecruits', () => ({ getGuideRecruit: vi.fn(), createGuideRecruit: vi.fn(), updateGuideRecruit: vi.fn() }))
+
+const { ApiError } = await import('@/api/http')
+const { getMyCourses } = await import('@/api/users')
+const { getMyVerification } = await import('@/api/verification')
+const { createGuideRecruit, getGuideRecruit, updateGuideRecruit } = await import('@/api/guideRecruits')
+const { default: GuideEditorView } = await import('./GuideEditorView.vue')
+
+const Blank = { template: '<div />' }
+let wrapper = null
+
+const VERIFIED = {
+  verified: true, regionCode: '11110', sidoName: '서울특별시', sigunguName: '종로구',
+  verifiedAt: '2026-12-01T10:00:00', expiresAt: '2027-03-01T10:00:00', expired: false,
+}
+const RECRUIT = {
+  recruitId: '3', editable: true, regionCode: '11110', regionName: '서울특별시 종로구', title: '성곽길 산책',
+  description: '천천히 걸어요', meetingAt: '2099-12-25T10:00:30', meetingPlace: '창의문 앞', maxParticipants: 4,
+  approvedCount: 0, feeAmount: 10000, status: 'OPEN', course: { courseId: '5' },
+}
+
+async function mountAt(path) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/guides/new', component: GuideEditorView },
+      { path: '/guides/:recruitId/edit', component: GuideEditorView, props: true },
+      ...['/guides', '/guides/:recruitId', '/me/verification'].map((p) => ({ path: p, component: Blank })),
+    ],
+  })
+  await router.push(path)
+  wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] }, attachTo: document.body })
+  await flushPromises()
+  return { w: wrapper, router }
+}
+
+const field = (w, label) => w.find(`#${w.findAll('label').find((l) => l.text() === label).attributes('for')}`)
+async function submit(w) {
+  await w.find('form').trigger('submit')
+  await flushPromises()
+}
+
+beforeEach(() => {
+  vi.mocked(getMyCourses).mockReset().mockResolvedValue([{ courseId: '5', title: '부암동 아침 산책' }])
+  vi.mocked(getMyVerification).mockReset().mockResolvedValue(VERIFIED)
+  vi.mocked(getGuideRecruit).mockReset().mockResolvedValue(RECRUIT)
+  vi.mocked(createGuideRecruit).mockReset().mockResolvedValue({ recruitId: '8' })
+  vi.mocked(updateGuideRecruit).mockReset().mockResolvedValue(RECRUIT)
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  vi.restoreAllMocks()
+})
+
+describe('모집 글 쓰기', () => {
+  it.each([
+    ['인증한 적 없음', { verified: false, expired: null }, '현지인 인증이 필요해요'],
+    ['만료', { verified: false, expired: true }, '현지인 인증이 만료됐어요'],
+  ])('%s: 인증 화면으로 안내한다', async (_name, v, text) => {
+    vi.mocked(getMyVerification).mockResolvedValue(v)
+    const { w } = await mountAt('/guides/new')
+    expect(w.find('h2').text()).toBe(text)
+    expect(w.find('a[href="/me/verification"]').exists()).toBe(true)
+    expect(w.find('form').exists()).toBe(false)
+  })
+
+  it('빈 칸이 있으면 보내지 않고 첫 오류로 포커스를 옮긴다', async () => {
+    const { w } = await mountAt('/guides/new')
+    await submit(w)
+    expect(createGuideRecruit).not.toHaveBeenCalled()
+    expect(w.findAll('.field__error').map((e) => e.text())).toEqual([
+      '제목을 입력해 주세요.', '소개를 입력해 주세요.', '모임 일시를 입력해 주세요.', '모이는 곳을 입력해 주세요.',
+    ])
+    expect(document.activeElement).toBe(field(w, '제목').element)
+  })
+
+  it('인증한 동네로 등록하고 상세로 간다', async () => {
+    const { w, router } = await mountAt('/guides/new')
+    expect(w.text()).toContain('서울특별시 종로구 모집 글이에요.')
+    await field(w, '제목').setValue('성곽길 산책')
+    await field(w, '소개').setValue('천천히 걸어요')
+    await field(w, '모임 일시').setValue('2099-12-25T10:00')
+    await field(w, '모이는 곳').setValue('창의문 앞')
+    await field(w, '정원(명)').setValue('6')
+    await field(w, '한 사람 참가비(원)').setValue('5000')
+    await field(w, '연결할 내 코스').setValue('5')
+    await submit(w)
+    expect(createGuideRecruit).toHaveBeenCalledWith({
+      regionCode: '11110', courseId: '5', title: '성곽길 산책', description: '천천히 걸어요',
+      meetingAt: '2099-12-25T10:00:00', meetingPlace: '창의문 앞', maxParticipants: 6, feeAmount: 5000,
+    })
+    expect(router.currentRoute.value.path).toBe('/guides/8')
+  })
+
+  it('저장하지 못하면 입력을 남기고 알린다', async () => {
+    vi.mocked(createGuideRecruit).mockRejectedValue(new ApiError(403, 'LOCAL_VERIFICATION_REQUIRED', 'x'))
+    const { w } = await mountAt('/guides/new')
+    await field(w, '제목').setValue('성곽길 산책')
+    await field(w, '소개').setValue('천천히 걸어요')
+    await field(w, '모임 일시').setValue('2099-12-25T10:00')
+    await field(w, '모이는 곳').setValue('창의문 앞')
+    await submit(w)
+    expect(w.find('.save [role="alert"]').text()).toContain('현지인 인증이 필요해요')
+    expect(field(w, '제목').element.value).toBe('성곽길 산책')
+  })
+
+  it('저장하지 않은 변경이 있으면 나가기 전에 묻는다', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const { w, router } = await mountAt('/guides/new')
+    await field(w, '제목').setValue('쓰는 중')
+    await router.push('/guides')
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/guides/new')
+  })
+})
+
+describe('모집 글 고치기', () => {
+  it('저장된 값을 채우고, 바꾸지 않은 일시는 초까지 그대로 보낸다', async () => {
+    const { w, router } = await mountAt('/guides/3/edit')
+    expect(field(w, '모임 일시').element.value).toBe('2099-12-25T10:00')
+    expect(field(w, '연결할 내 코스').element.value).toBe('5')
+    await field(w, '제목').setValue('새 제목')
+    await field(w, '연결할 내 코스').setValue('')
+    await submit(w)
+    const [id, body] = vi.mocked(updateGuideRecruit).mock.calls[0]
+    expect(id).toBe('3')
+    expect(body).toMatchObject({ title: '새 제목', meetingAt: '2099-12-25T10:00:30', courseId: null })
+    expect(body).not.toHaveProperty('regionCode')
+    expect(router.currentRoute.value.path).toBe('/guides/3')
+  })
+
+  it('승인한 참여자가 있으면 일시·장소·참가비를 잠근다', async () => {
+    vi.mocked(getGuideRecruit).mockResolvedValue({ ...RECRUIT, approvedCount: 2 })
+    const { w } = await mountAt('/guides/3/edit')
+    expect(w.text()).toContain('승인한 참여자가 2명 있어')
+    for (const label of ['모임 일시', '모이는 곳', '한 사람 참가비(원)']) {
+      expect(field(w, label).attributes('disabled')).toBeDefined()
+    }
+    await field(w, '정원(명)').setValue('1')
+    await submit(w)
+    expect(updateGuideRecruit).not.toHaveBeenCalled()
+    expect(w.find('.field__error').text()).toContain('이미 2명을 승인')
+  })
+
+  it('고치는 사이 승인됐으면 바꿀 수 없는 칸만 되돌리고 잠근다', async () => {
+    const { w } = await mountAt('/guides/3/edit')
+    vi.mocked(updateGuideRecruit).mockRejectedValue(new ApiError(409, 'RECRUIT_EDIT_RESTRICTED', 'x'))
+    vi.mocked(getGuideRecruit).mockResolvedValue({ ...RECRUIT, approvedCount: 1 })
+    await field(w, '제목').setValue('새 제목')
+    await field(w, '모이는 곳').setValue('다른 곳')
+    await submit(w)
+    expect(field(w, '모이는 곳').element.value).toBe('창의문 앞')
+    expect(field(w, '모이는 곳').attributes('disabled')).toBeDefined()
+    expect(field(w, '제목').element.value).toBe('새 제목')
+  })
+
+  it('취소한 글은 고칠 수 없고, 남의 글이면 상세로 보낸다', async () => {
+    vi.mocked(getGuideRecruit).mockResolvedValue({ ...RECRUIT, status: 'CANCELED' })
+    const { w } = await mountAt('/guides/3/edit')
+    expect(w.text()).toContain('고칠 수 없는 글이에요')
+    wrapper.unmount()
+    vi.mocked(getGuideRecruit).mockResolvedValue({ ...RECRUIT, editable: false })
+    const { router } = await mountAt('/guides/3/edit')
+    expect(router.currentRoute.value.path).toBe('/guides/3')
+  })
+})

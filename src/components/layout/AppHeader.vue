@@ -25,6 +25,7 @@ const navItems = [
     match: (p) => p === '/' || ['/explore', '/places', '/posts'].some((base) => p.startsWith(base)),
   },
   { to: '/courses', label: '산책 코스', match: (p) => p.startsWith('/courses') },
+  { to: '/guides', label: '가이드 모집', match: (p) => p.startsWith('/guides') },
   { to: '/chat', label: '채팅', match: (p) => p.startsWith('/chat'), badge: true },
 ]
 

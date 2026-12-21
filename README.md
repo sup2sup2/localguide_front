@@ -55,7 +55,7 @@ vite 8만 보면 `^20.19.0 || >=22.12.0`이지만, 테스트 도구(jsdom 31, vi
 src/
   api/            axios 인스턴스(http.js), 토큰 저장소(token.js), 탭 간 락(lock.js),
                   에러 문구(errors.js), 기능별 API 함수(auth, users, regions, contents,
-                  tourSpots, localPosts, courses, verification, chat, files)
+                  tourSpots, localPosts, courses, guideRecruits, verification, chat, files)
   assets/         logo.svg(헤더·푸터 로고). 브라우저 탭 아이콘은 public/favicon.svg
   stores/         auth.js(로그인 상태), chatBadge.js(채팅 안 읽음 수)
   router/         라우트 표, 회원 전용 가드, 제목·스크롤 처리
@@ -66,6 +66,8 @@ src/
                   exploreQuery.js(둘러보기 조건 ↔ URL 쿼리), regionCache.js(지역 목록 캐시)
     posts/        PostGallery·PostPhoto(글 사진), PostLikeButton, PostComments·CommentForm·CommentItem,
                   PostPhotoPicker(사진 고르기), postModel.js(글자 수·사진 제한, 요청 본문)
+    guides/       GuideCard(목록 카드), GuideStatusTag, GuideCourse(연결 코스), GuideApplyPanel(참여 신청·문의),
+                  GuideApplicants(신청자 승인·거절), guideModel.js(목록 조건, 입력 제한, 요청 본문)
     map/          MapView(공용 Leaflet 지도), geo.js(좌표 검사, [lng, lat] → [lat, lng] 변환)
   views/          화면(기능별 폴더)
   utils/          format.js(거리·시간·날짜), contentTypes.js(유형 8개), text.js(HTML 제거)
@@ -84,6 +86,7 @@ src/
 | auth | `src/views/auth/` | `/login`, `/signup/agreements` |
 | mypage | `src/views/mypage/` | `/me`, `/me/verification`, `/me/withdraw` |
 | courses | `src/views/courses/` | `/courses`, `/courses/new`, `/courses/:courseId`, `/courses/:courseId/edit` |
+| guides | `src/views/guides/` | `/guides`, `/guides/new`, `/guides/:recruitId`, `/guides/:recruitId/edit` |
 | chat | `src/views/chat/` | `/chat`, `/chat/:roomId` |
 
 ## API 사용 메모
