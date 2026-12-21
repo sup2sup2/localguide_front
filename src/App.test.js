@@ -6,7 +6,14 @@ vi.mock('@/api/http', async (importOriginal) => {
   const actual = await importOriginal()
   return { ...actual, refreshAccessToken: vi.fn() }
 })
-vi.mock('@/api/users', () => ({ getMe: vi.fn() }))
+vi.mock('@/api/users', () => ({
+  getMe: vi.fn(),
+  checkNickname: vi.fn(),
+  updateNickname: vi.fn(),
+  getMyCourses: vi.fn(async () => []),
+  getMyPosts: vi.fn(async () => []),
+}))
+vi.mock('@/api/verification', () => ({ getMyVerification: vi.fn(async () => ({ verified: false })) }))
 vi.mock('@/api/auth', () => ({
   logout: vi.fn(async () => null),
   oauthLoginUrl: (p) => `/oauth2/authorization/${p}`,
