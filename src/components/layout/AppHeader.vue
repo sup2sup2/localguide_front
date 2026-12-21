@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useChatBadgeStore } from '@/stores/chatBadge'
+import logoUrl from '@/assets/logo.svg'
 
 const props = defineProps({
   /** 채팅 안 읽음 수. 주지 않으면 chatBadge 스토어 값을 쓴다 */
@@ -101,7 +102,9 @@ const loginTo = computed(() => {
 <template>
   <header class="app-header">
     <div class="container app-header__inner">
-      <RouterLink to="/" class="app-header__logo">Masil</RouterLink>
+      <RouterLink to="/" class="app-header__logo">
+        <img :src="logoUrl" alt="Masil" width="112" height="44" />
+      </RouterLink>
 
       <nav class="app-header__nav" aria-label="주 메뉴">
         <RouterLink
@@ -172,15 +175,10 @@ const loginTo = computed(() => {
 }
 
 .app-header__logo {
-  font-family: var(--font-title);
-  font-weight: 700;
-  font-size: 28px;
-  line-height: 1.2;
-  color: var(--c-pine);
-  text-decoration: none;
   display: inline-flex;
   align-items: center;
   min-height: var(--tap);
+  border-radius: var(--r-sm);
 }
 
 .app-header__nav {
@@ -336,8 +334,9 @@ const loginTo = computed(() => {
     column-gap: 12px;
   }
 
-  .app-header__logo {
-    font-size: 24px;
+  .app-header__logo img {
+    width: 92px;
+    height: auto;
   }
 
   /* 메뉴는 로고·로그인 아래 줄로 내려 한 줄에 놓는다 */
