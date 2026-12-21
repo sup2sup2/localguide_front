@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/api/http', async (importOriginal) => {
   const actual = await importOriginal()
@@ -18,6 +18,63 @@ vi.mock('@/api/auth', () => ({
   logout: vi.fn(async () => null),
   oauthLoginUrl: (p) => `/oauth2/authorization/${p}`,
 }))
+// 로그인하면 App이 채팅 실시간 연결과 방 목록 읽기를 시작한다(stores/chat bindToAuth). 실제 연결·요청을 막는다.
+vi.mock('@/api/stomp', async () => {
+  const { ref } = await import('vue')
+  const state = ref('offline')
+  return {
+    chatSocket: {
+      state,
+      start: vi.fn(() => {
+        state.value = 'connected'
+      }),
+      stop: vi.fn(() => {
+        state.value = 'offline'
+      }),
+      retry: vi.fn(),
+      publish: vi.fn(),
+      subscribe: vi.fn(() => () => {}),
+    },
+    userUpdatesDestination: (id) => `/sub/users/${id}/chat-updates`,
+    roomDestination: (id) => `/sub/chat/rooms/${id}`,
+    ERRORS_DESTINATION: '/user/queue/errors',
+    SEND_DESTINATION: '/pub/chat/messages',
+  }
+})
+// 홈·둘러보기·관광지 상세(contents)가 부르는 공개 API. 실제 요청을 막는다.
+const emptyPage = vi.hoisted(() => ({ content: [], page: 1, size: 12, totalElements: 0, totalPages: 0 }))
+vi.mock('@/api/contents', () => ({ getContents: vi.fn(async () => emptyPage) }))
+vi.mock('@/api/regions', () => ({ getSido: vi.fn(async () => []), getSigungu: vi.fn(async () => []) }))
+vi.mock('@/api/tourSpots', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    getTourSpot: vi.fn(async (spotId) => ({
+      spotId: String(spotId),
+      contentId: String(spotId),
+      contentTypeId: 12,
+      regionCode: '11110',
+      regionName: '서울특별시 종로구',
+      title: '테스트 관광지',
+      addr1: '',
+      addr2: '',
+      mapx: null,
+      mapy: null,
+      firstImage: null,
+      overview: '',
+      overviewUnavailable: true,
+      tel: null,
+      homepage: null,
+    })),
+  }
+})
+vi.mock('@/api/chat', () => ({
+  getRooms: vi.fn(async () => []),
+  getMessages: vi.fn(),
+  markRead: vi.fn(),
+  leaveRoom: vi.fn(),
+  openDirectRoom: vi.fn(),
+}))
 
 const { ApiError, refreshAccessToken } = await import('@/api/http')
 const { getMe } = await import('@/api/users')
@@ -27,6 +84,29 @@ const { createAppRouter } = await import('./router')
 const { useAuthStore } = await import('./stores/auth')
 const { useChatBadgeStore } = await import('./stores/chatBadge')
 const { createMemoryHistory } = await import('vue-router')
+const { chatSocket } = await import('@/api/stomp')
+const { getRooms } = await import('@/api/chat')
+
+// 테스트가 실제 WebSocket·XHR을 만들지 않는지 주소와 함께 기록한다(테스트마다 비우고 afterEach에서 확인)
+const network = { ws: [], xhr: [] }
+const RealWebSocket = globalThis.WebSocket
+let xhrSpy
+beforeAll(() => {
+  globalThis.WebSocket = class RecordingWebSocket {
+    constructor(url) {
+      network.ws.push(String(url))
+      throw new Error('테스트에서 실제 WebSocket을 열면 안 된다')
+    }
+  }
+  xhrSpy = vi.spyOn(XMLHttpRequest.prototype, 'open').mockImplementation((method, url) => {
+    network.xhr.push(`${method} ${url}`)
+    throw new Error('테스트에서 실제 XHR을 보내면 안 된다')
+  })
+})
+afterAll(() => {
+  globalThis.WebSocket = RealWebSocket
+  xhrSpy?.mockRestore()
+})
 
 // jsdom에는 scrollTo가 없어 라우터 scrollBehavior가 경고를 남긴다
 window.scrollTo = vi.fn()
@@ -35,15 +115,23 @@ let router
 let current = null
 
 beforeEach(() => {
+  network.ws.length = 0
+  network.xhr.length = 0
   setAccessToken(null)
   vi.mocked(getMe).mockReset()
+  vi.mocked(getRooms).mockReset().mockResolvedValue([])
+  vi.mocked(chatSocket.start).mockClear()
+  vi.mocked(chatSocket.subscribe).mockClear()
 })
 
-afterEach(() => {
+afterEach(async () => {
+  await flushPromises()
   current?.unmount()
   current = null
   // 스토어의 토큰 구독을 풀어 다음 테스트에 남지 않게 한다
   useAuthStore().$dispose()
+  // 모든 테스트: 실제 WebSocket·XHR을 만들지 않았다(필요한 API 모듈은 위에서 mock한다)
+  expect(network).toEqual({ ws: [], xhr: [] })
 })
 
 // 테스트마다 새 pinia와 새 라우터(memory history)로 앱을 띄운다.
@@ -87,9 +175,17 @@ describe('레이아웃', () => {
   it('로그인: 닉네임 메뉴(disclosure)와 채팅 안 읽음 배지', async () => {
     vi.mocked(refreshAccessToken).mockImplementation(async () => setAccessToken('tok'))
     vi.mocked(getMe).mockResolvedValue({ userId: '7', nickname: '마실', provider: 'KAKAO' })
+    vi.mocked(getRooms).mockResolvedValue([
+      { roomId: '1', roomType: 'DIRECT', otherUser: { userId: '8', nickname: '이웃' }, lastMessageAt: null, unreadCount: 2 },
+      { roomId: '2', roomType: 'DIRECT', otherUser: { userId: '9', nickname: '가이드' }, lastMessageAt: null, unreadCount: 1 },
+    ])
     const wrapper = await mountAt('/chat')
-    useChatBadgeStore().setUnread(3)
     await flushPromises()
+
+    // 로그인하면 채팅 연결을 시작하고 내 chat-updates를 구독하며, 방 목록의 안 읽음 합계가 배지가 된다
+    expect(chatSocket.start).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(chatSocket.subscribe).mock.calls.map((c) => c[0])).toContain('/sub/users/7/chat-updates')
+    expect(useChatBadgeStore().unread).toBe(3)
 
     expect(wrapper.find('.app-header__login').exists()).toBe(false)
     const button = wrapper.find('.user-menu__button')

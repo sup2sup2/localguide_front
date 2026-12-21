@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, ref } from 'vue'
 import { START_LOCATION, useRouter } from 'vue-router'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import AppFooter from '@/components/layout/AppFooter.vue'
+import { useChatStore } from '@/stores/chat'
 
 const router = useRouter()
 const mainEl = ref(null)
@@ -18,6 +19,9 @@ const stopFocusHook = router.afterEach((to, from, failure) => {
   })
 })
 onBeforeUnmount(stopFocusHook)
+
+// 로그인 상태에 따라 채팅 실시간 연결과 방 목록(헤더 안 읽음 배지)을 시작·종료한다
+onBeforeUnmount(useChatStore().bindToAuth())
 </script>
 
 <template>
