@@ -1,9 +1,374 @@
 <script setup>
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { getMyCourses, getMyPosts } from '@/api/users'
+import { getMyVerification } from '@/api/verification'
+import { useAuthStore } from '@/stores/auth'
+import { formatDate, formatDuration } from '@/utils/format'
+import BaseButton from '@/components/common/BaseButton.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import ErrorNotice from '@/components/common/ErrorNotice.vue'
+import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import NicknameEditor from '@/components/mypage/NicknameEditor.vue'
+import VerificationStatus from '@/components/mypage/VerificationStatus.vue'
+import { useLoader } from '@/components/mypage/useLoader'
+
+const PROVIDER_LABELS = { KAKAO: '카카오', GOOGLE: 'Google' }
+
+const router = useRouter()
+const auth = useAuthStore()
+
+const providerLabel = computed(() => {
+  const p = auth.user?.provider
+  return PROVIDER_LABELS[p] || p || ''
+})
+
+// 구역마다 따로 불러온다. 하나가 실패해도 나머지는 보인다.
+const verification = useLoader(getMyVerification)
+const courses = useLoader(getMyCourses)
+const posts = useLoader(getMyPosts)
+
+const courseList = computed(() => (Array.isArray(courses.data.value) ? courses.data.value : []))
+const postList = computed(() => (Array.isArray(posts.data.value) ? posts.data.value : []))
+
+function courseMeta(c) {
+  const parts = []
+  if (typeof c.stopCount === 'number') parts.push(c.stopCount > 0 ? `경유지 ${c.stopCount}곳` : '경유지 없음')
+  const d = formatDuration(c.totalDurationSec)
+  if (d) parts.push(`약 ${d}`)
+  return parts.join(', ')
+}
+
+const loggingOut = ref(false)
+async function onLogout() {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  const done = auth.logout() // 첫 await 전에 로컬 상태를 비운다
+  router.replace('/')
+  await done
+}
+
+onMounted(() => {
+  // 가입 직후 내 정보를 못 읽었으면 다시 읽는다
+  if (auth.isLoggedIn && !auth.user?.nickname) auth.refreshMe().catch(() => {})
+  verification.load()
+  courses.load()
+  posts.load()
+})
 </script>
 
 <template>
-  <div class="container page">
-    <PageHeader title="마이페이지" description="준비 중입니다." />
+  <div class="mypage">
+    <div class="mypage__band">
+      <div class="container mypage__band-inner">
+        <PageHeader title="마이페이지" />
+
+        <div class="mypage__cards">
+          <section class="card" aria-labelledby="profile-title">
+            <h2 id="profile-title" class="card__title">내 정보</h2>
+            <dl class="profile">
+              <div class="profile__row">
+                <dt>닉네임</dt>
+                <dd><NicknameEditor /></dd>
+              </div>
+              <div class="profile__row">
+                <dt>로그인 방식</dt>
+                <dd>{{ providerLabel ? `${providerLabel} 계정` : '확인하지 못했어요' }}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section
+            class="card"
+            aria-labelledby="verify-title"
+            :aria-busy="verification.loading.value ? 'true' : undefined"
+          >
+            <h2 id="verify-title" class="card__title">현지인 인증</h2>
+            <ErrorNotice
+              v-if="verification.error.value"
+              :error="verification.error.value"
+              retry
+              :retrying="verification.loading.value"
+              @retry="verification.load"
+            />
+            <LoadingBlock v-else-if="verification.loading.value" :lines="2" label="인증 상태를 불러오는 중" />
+            <VerificationStatus v-else :verification="verification.data.value" />
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div class="container mypage__body">
+      <section
+        class="block"
+        aria-labelledby="courses-title"
+        :aria-busy="courses.loading.value ? 'true' : undefined"
+      >
+        <div class="block__head">
+          <h2 id="courses-title" class="block__title">내 산책 코스</h2>
+          <RouterLink v-if="courseList.length" to="/courses/new" class="block__link">코스 만들기</RouterLink>
+        </div>
+        <ErrorNotice
+          v-if="courses.error.value"
+          :error="courses.error.value"
+          retry
+          :retrying="courses.loading.value"
+          @retry="courses.load"
+        />
+        <LoadingBlock v-else-if="courses.loading.value" :lines="3" label="내 코스를 불러오는 중" />
+        <EmptyState
+          v-else-if="!courseList.length"
+          message="아직 만든 산책 코스가 없어요."
+          description="가 보고 싶은 곳을 이어 첫 코스를 만들어 보세요."
+          action-label="코스 만들기"
+          action-to="/courses/new"
+        />
+        <ul v-else class="courses">
+          <li v-for="c in courseList" :key="c.courseId">
+            <RouterLink :to="`/courses/${encodeURIComponent(c.courseId)}`" class="course">
+              <strong class="course__title">{{ c.title }}</strong>
+              <span class="course__route">
+                {{ c.departureName }}<span class="sr-only">에서</span>
+                <span aria-hidden="true">→</span>
+                {{ c.arrivalName }}<span class="sr-only">까지</span>
+              </span>
+              <span v-if="courseMeta(c)" class="course__meta">{{ courseMeta(c) }}</span>
+            </RouterLink>
+          </li>
+        </ul>
+      </section>
+
+      <section class="block" aria-labelledby="posts-title" :aria-busy="posts.loading.value ? 'true' : undefined">
+        <h2 id="posts-title" class="block__title">내가 쓴 글</h2>
+        <ErrorNotice
+          v-if="posts.error.value"
+          :error="posts.error.value"
+          retry
+          :retrying="posts.loading.value"
+          @retry="posts.load"
+        />
+        <LoadingBlock v-else-if="posts.loading.value" :lines="3" label="내가 쓴 글을 불러오는 중" />
+        <p v-else-if="!postList.length" class="block__empty">아직 쓴 글이 없어요.</p>
+        <ul v-else class="posts">
+          <li v-for="p in postList" :key="p.postId" class="post">
+            <span class="post__title">{{ p.title }}</span>
+            <span class="post__meta">
+              <span>{{ formatDate(p.createdAt) }}에 씀</span>
+              <span v-if="p.hidden" class="post__hidden">숨김 처리됨</span>
+            </span>
+          </li>
+        </ul>
+      </section>
+
+      <div class="mypage__footer">
+        <BaseButton variant="secondary" :loading="loggingOut" @click="onLogout">로그아웃</BaseButton>
+        <RouterLink to="/me/withdraw" class="mypage__withdraw">회원 탈퇴</RouterLink>
+      </div>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.mypage__band {
+  background: var(--c-sage);
+}
+
+.mypage__band-inner {
+  padding-block: 48px 52px;
+}
+
+.mypage__cards {
+  margin-top: 24px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 20px;
+}
+
+.card {
+  min-width: 0;
+  padding: 24px;
+  border-radius: var(--r-xl);
+  background: var(--c-white);
+}
+
+.card__title {
+  font-size: 21px;
+  margin-bottom: 14px;
+}
+
+.profile {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.profile__row {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.profile__row dt {
+  font-size: var(--fs-sub);
+  color: var(--c-muted);
+}
+
+.profile__row dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.mypage__body {
+  padding-block: 48px 72px;
+}
+
+.block + .block {
+  margin-top: 56px;
+}
+
+.block__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 12px;
+}
+
+.block__title {
+  font-size: clamp(22px, 3vw, 28px);
+}
+
+.block__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  font-weight: 500;
+}
+
+.block__empty {
+  padding: 24px 0;
+  color: var(--c-muted);
+}
+
+.courses {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+
+.course {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  padding: 20px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-lg);
+  color: var(--c-ink);
+  text-decoration: none;
+  transition: border-color var(--t-fast), background-color var(--t-fast);
+}
+.course:hover {
+  border-color: var(--c-pine);
+  background: var(--c-sage);
+  color: var(--c-ink);
+}
+
+.course__title {
+  font-family: var(--font-title);
+  font-size: 19px;
+  line-height: 1.4;
+}
+
+.course__route {
+  font-weight: 500;
+}
+
+.course__meta {
+  font-size: var(--fs-sub);
+  color: var(--c-muted);
+}
+
+.posts {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.post {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.post__title {
+  font-weight: 500;
+  min-width: 0;
+}
+
+.post__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sub);
+  color: var(--c-muted);
+}
+
+.post__hidden {
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--c-chip);
+  color: var(--c-ink);
+  font-size: var(--fs-small);
+  font-weight: 700;
+}
+
+.mypage__footer {
+  margin-top: 64px;
+  padding-top: 24px;
+  border-top: 1px solid var(--c-line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mypage__withdraw {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 4px;
+  font-size: var(--fs-sub);
+  color: var(--c-muted);
+}
+.mypage__withdraw:hover {
+  color: var(--c-ink);
+}
+
+@media (max-width: 640px) {
+  .mypage__band-inner {
+    padding-block: 28px 32px;
+  }
+  .card {
+    padding: 20px;
+  }
+  .profile__row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .mypage__body {
+    padding-block: 32px 48px;
+  }
+}
+</style>

@@ -11,7 +11,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "node scripts/run-vitest.mjs run"
   },
   "dependencies": {
     "@stomp/stompjs": "^7.5.0",

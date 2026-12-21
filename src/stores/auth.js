@@ -164,6 +164,16 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /**
+   * 회원 탈퇴가 끝난 뒤 이 탭의 세션만 정리한다.
+   * 서버가 탈퇴 응답에서 refresh 쿠키를 이미 만료했으므로 서버 로그아웃은 다시 보내지 않는다.
+   * logout과 같이 endSession()으로 세대를 올려, 늦게 도착한 refresh 응답이 토큰을 되살리지 못하게 한다.
+   */
+  function clearAfterWithdrawal() {
+    endSession()
+    user.value = null
+  }
+
   return {
     user,
     ready,
@@ -174,5 +184,6 @@ export const useAuthStore = defineStore('auth', () => {
     startLogin,
     consumeLoginRedirect,
     logout,
+    clearAfterWithdrawal,
   }
 })
