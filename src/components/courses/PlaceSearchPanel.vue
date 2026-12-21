@@ -19,6 +19,8 @@ const props = defineProps({
   target: { type: String, default: 'stop' },
   /** 경유지가 가득 찼는지 */
   stopsFull: { type: Boolean, default: false },
+  /** 넣을 곳 [{ value, label }]. 하나뿐이면 고르는 칩을 숨긴다. 주지 않으면 코스 편집용 세 곳 */
+  targets: { type: Array, default: null },
 })
 
 const emit = defineEmits(['update:target', 'pick'])
@@ -49,7 +51,8 @@ const localError = ref('')
 let seq = 0
 let controller = null
 
-const targetLabel = computed(() => TARGETS.find((t) => t.value === props.target)?.label || '넣기')
+const targetOptions = computed(() => props.targets ?? TARGETS)
+const targetLabel = computed(() => targetOptions.value.find((t) => t.value === props.target)?.label || '넣기')
 const pickDisabled = computed(() => props.target === 'stop' && props.stopsFull)
 const hasMore = computed(() => page.value > 0 && page.value < Math.min(totalPages.value, PAGE_MAX))
 const errorText = computed(() => localError.value || (error.value ? messageOf(error.value) : ''))
@@ -137,11 +140,11 @@ defineExpose({ focus })
   <section class="search" aria-labelledby="place-search-title">
     <h2 id="place-search-title" class="search__title">장소 찾기</h2>
 
-    <div class="search__target">
+    <div v-if="targetOptions.length > 1" class="search__target">
       <p class="search__target-label" aria-hidden="true">고른 장소를 넣을 곳</p>
       <ChipGroup
         :model-value="target"
-        :options="TARGETS"
+        :options="targetOptions"
         label="고른 장소를 넣을 곳"
         @update:model-value="emit('update:target', $event)"
       />

@@ -214,7 +214,9 @@ onBeforeUnmount(() => {
           <li v-for="(n, i) in noteList" :key="`${n.source}-${n.id}`">
             <article class="note">
               <div class="note__media" :style="{ background: NOTE_TINTS[i % NOTE_TINTS.length] }" aria-hidden="true"></div>
-              <h3 class="note__title">{{ n.title }}</h3>
+              <h3 class="note__title">
+                <RouterLink :to="`/posts/${encodeURIComponent(n.id)}`" class="note__link">{{ n.title }}</RouterLink>
+              </h3>
               <p v-if="noteMeta(n)" class="note__meta">{{ noteMeta(n) }}</p>
             </article>
           </li>
@@ -427,6 +429,7 @@ onBeforeUnmount(() => {
 }
 
 .note {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -440,6 +443,35 @@ onBeforeUnmount(() => {
 .note__title {
   font-size: 21px;
   line-height: 1.4;
+}
+
+.note__link {
+  color: var(--c-ink);
+  text-decoration: none;
+}
+
+/* 제목 링크를 카드 전체로 넓힌다. 포커스 링도 카드 전체에 그린다 */
+.note__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-lg);
+}
+
+.note:hover .note__link {
+  color: var(--c-pine);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.note__link:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.note__link:focus-visible::after {
+  outline: 3px solid var(--c-mustard);
+  outline-offset: var(--focus-inner);
+  box-shadow: 0 0 0 var(--focus-inner) var(--c-pine);
 }
 
 .note__meta {

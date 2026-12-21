@@ -66,6 +66,8 @@ async function mountHome({ loggedIn = false } = {}) {
       { path: '/courses/new', component: Blank },
       { path: '/courses/:courseId', component: Blank },
       { path: '/places/:spotId', component: Blank },
+      { path: '/posts/new', component: Blank },
+      { path: '/posts/:postId', component: Blank },
     ],
   })
   await router.push('/')
@@ -202,7 +204,7 @@ describe('HomeView 코스 카드', () => {
 })
 
 describe('HomeView 현지인 노트', () => {
-  it('최신 노트 3개를 링크 없는 카드로 보인다', async () => {
+  it('최신 노트 3개를 상세로 가는 카드로 보인다', async () => {
     const { w } = await mountHome()
     expect(getContents).toHaveBeenCalledWith({ source: 'LOCAL', sort: 'latest' })
     const section = w.find('section.notes')
@@ -210,7 +212,7 @@ describe('HomeView 현지인 노트', () => {
     const cards = section.findAll('.note')
     expect(cards.map((c) => c.find('h3').text())).toEqual(['해 질 녘 북촌', '사직단 국숫집', '시인의 언덕'])
     expect(cards[0].find('.note__meta').text()).toBe('서울특별시 종로구, 좋아요 4')
-    expect(section.findAll('.notes__grid a')).toHaveLength(0)
+    expect(section.findAll('.notes__grid a').map((a) => a.attributes('href'))).toEqual(['/posts/1', '/posts/2', '/posts/3'])
     expect(section.find('.section-head a').attributes('href')).toBe('/explore?source=LOCAL')
   })
 

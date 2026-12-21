@@ -12,6 +12,7 @@ function mountCard(item) {
     routes: [
       { path: '/', component: Blank },
       { path: '/places/:spotId', component: Blank },
+      { path: '/posts/:postId', component: Blank },
     ],
   })
   wrapper = mount(ContentCard, { props: { item }, global: { plugins: [router] } })
@@ -83,14 +84,26 @@ describe('ContentCard', () => {
     expect(w.find('img').exists()).toBe(false)
   })
 
-  it('LOCAL: 링크가 없는 article이고 좋아요 수를 보여 준다', () => {
+  it('LOCAL: 제목이 /posts/:id 링크이고 좋아요 수를 보여 준다', () => {
     const w = mountCard(LOCAL)
     expect(w.element.tagName).toBe('ARTICLE')
-    expect(w.find('a').exists()).toBe(false)
+    expect(w.find('a').attributes('href')).toBe('/posts/7')
+    expect(w.find('a').text()).toBe(LOCAL.title)
     expect(w.find('img').exists()).toBe(false)
     expect(w.find('.content-card__media--local').exists()).toBe(true)
     expect(w.find('.tag--local').text()).toBe('현지인')
     expect(w.text()).toContain('음식점')
     expect(w.find('.content-card__meta').text()).toBe('서울특별시 종로구, 좋아요 1,248')
+  })
+
+  it('LOCAL: 대표 사진과 댓글 수를 보여 준다', () => {
+    const w = mountCard({ ...LOCAL, thumbnailUrl: '/api/v1/files/31/download', commentCount: 3 })
+    expect(w.find('img').attributes('src')).toBe('/api/v1/files/31/download')
+    expect(w.find('.content-card__meta').text()).toBe('서울특별시 종로구, 좋아요 1,248, 댓글 3')
+  })
+
+  it('LOCAL: 파일 API 경로가 아닌 이미지는 그리지 않는다', () => {
+    const w = mountCard({ ...LOCAL, thumbnailUrl: 'https://example.com/a.jpg' })
+    expect(w.find('img').exists()).toBe(false)
   })
 })

@@ -134,7 +134,11 @@ watch(result, (r) => {
   <div class="explore">
     <div class="explore__band">
       <div class="container explore__band-inner">
-        <PageHeader title="둘러보기" description="현지인 노트와 관광공사 정보를 동네, 유형, 검색어로 찾아보세요." />
+        <PageHeader title="둘러보기" description="현지인 노트와 관광공사 정보를 동네, 유형, 검색어로 찾아보세요.">
+          <template #actions>
+            <BaseButton to="/posts/new" variant="secondary">노트 쓰기</BaseButton>
+          </template>
+        </PageHeader>
         <SearchForm
           class="explore__form"
           :sido-code="state.sidoCode"

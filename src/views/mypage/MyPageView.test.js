@@ -43,6 +43,8 @@ async function mountView() {
       { path: '/me/withdraw', component: Blank },
       { path: '/courses/new', component: Blank },
       { path: '/courses/:courseId', component: Blank },
+      { path: '/posts/new', component: Blank },
+      { path: '/posts/:postId', component: Blank },
     ],
   })
   await router.push('/me')
@@ -103,7 +105,7 @@ describe('MyPageView', () => {
     expect(post.text()).toContain('북촌 골목 노트')
     expect(post.text()).toContain('2026.12.19')
     expect(post.text()).toContain('숨김')
-    expect(post.find('a').exists()).toBe(false)
+    expect(post.find('a').attributes('href')).toMatch(/^\/posts\/\d+$/)
   })
 
   it('한 구역이 실패해도 나머지는 보인다', async () => {

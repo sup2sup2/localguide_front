@@ -9,6 +9,7 @@ export const ERROR_MESSAGES = {
   INVALID_NICKNAME: '닉네임은 한글, 영문, 숫자로 2~12자까지 쓸 수 있어요.',
   EMPTY_FILE: '빈 파일은 올릴 수 없어요. 내용이 있는 파일을 골라 주세요.',
   UNSUPPORTED_FILE_TYPE: '올릴 수 없는 파일 형식이에요. jpg, png, gif, webp, pdf, txt, zip 파일만 올릴 수 있어요.',
+  PLACE_REGION_MISMATCH: '고른 장소가 글을 쓰는 동네 밖이에요. 그 동네 안에 있는 장소를 골라 주세요.',
   REGION_MISMATCH: '지금 위치가 고른 동네와 달라요. 그 동네에 있을 때 다시 인증해 주세요.',
 
   // 인증
