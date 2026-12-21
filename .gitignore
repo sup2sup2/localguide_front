@@ -1,0 +1,23 @@
+# 의존성과 빌드 결과
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.local
+
+# 환경 변수
+.env
+.env.*
+!.env.example
+
+# 로그
+logs/
+*.log
+npm-debug.log*
+
+# 편집기와 OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
