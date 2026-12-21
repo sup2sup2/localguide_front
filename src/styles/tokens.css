@@ -1,0 +1,63 @@
+/* Masil 디자인 토큰 (6안 산책 노트) */
+:root {
+  /* 색 */
+  --c-pine: #2f5d50;
+  --c-pine-dark: #1f433a;
+  --c-mustard: #e0a526; /* 위 글자는 ink */
+  --c-sage: #eef3ee; /* 히어로·구역 배경, 관광공사 태그 바탕 */
+  --c-line: #dce5de;
+  --c-line-strong: #cbd5ce; /* 칩·입력 테두리 */
+  --c-ink: #22302b;
+  --c-muted: #4d5a55;
+  --c-white: #ffffff;
+  --c-chip: #f2f4f2; /* 비선택 유형 칩 바탕 */
+
+  /* 오류: 흰 바탕 대비 약 6.6:1 */
+  --c-error: #b3261e;
+  --c-error-bg: #fbeceb;
+
+  /* 출처 태그 */
+  --c-tag-local-bg: #f6e3b4;
+  --c-tag-local-fg: #5c4300;
+  --c-tag-tour-bg: var(--c-sage);
+  --c-tag-tour-fg: var(--c-pine);
+
+  /* 카드 플레이스홀더 틴트 */
+  --c-tint-1: #d6e2d8;
+  --c-tint-2: #e6dcc8;
+  --c-tint-3: #dce3ec;
+  --c-tint-4: #f6e3b4;
+  --c-tint-local: #efe3c6; /* 원본의 현지인(LOCAL) 카드 자리 틴트 */
+
+  /* 포커스 링 안쪽 pine 두께 (base.css :focus-visible) */
+  --focus-inner: 2px;
+
+  /* 글꼴 */
+  --font-title: 'Gowun Batang', 'Noto Serif KR', serif;
+  --font-body: 'Noto Sans KR', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --fs-body: 15px;
+  --lh-body: 1.65;
+  --fs-small: 13px;
+  --fs-sub: 14px;
+
+  /* 모양 */
+  --r-sm: 10px;
+  --r-md: 12px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  --r-pill: 999px;
+
+  /* 레이아웃 */
+  --w-max: 1200px;
+  --gutter: 32px;
+  --tap: 44px; /* 최소 터치 대상 */
+
+  /* 움직임 */
+  --t-fast: 120ms;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --gutter: 16px;
+  }
+}

@@ -1,0 +1,144 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+
+// 각 뷰 파일 경로가 기능 브랜치의 소유 범위다.
+// contents: views/contents, auth: views/auth, mypage: views/mypage, courses: views/courses, chat: views/chat
+const routes = [
+  {
+    path: '/',
+    name: 'home',
+    component: () => import('@/views/contents/HomeView.vue'),
+    meta: { title: '' },
+  },
+  {
+    path: '/explore',
+    name: 'explore',
+    component: () => import('@/views/contents/ExploreView.vue'),
+    meta: { title: '둘러보기' },
+  },
+  {
+    path: '/places/:spotId',
+    name: 'place-detail',
+    component: () => import('@/views/contents/PlaceDetailView.vue'),
+    props: true,
+    meta: { title: '관광지 정보' },
+  },
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/views/auth/LoginView.vue'),
+    meta: { title: '로그인' },
+  },
+  {
+    path: '/signup/agreements',
+    name: 'signup-agreements',
+    component: () => import('@/views/auth/AgreementsView.vue'),
+    meta: { title: '가입 동의' },
+  },
+  {
+    path: '/me',
+    name: 'mypage',
+    component: () => import('@/views/mypage/MyPageView.vue'),
+    meta: { title: '마이페이지', requiresAuth: true },
+  },
+  {
+    path: '/me/verification',
+    name: 'verification',
+    component: () => import('@/views/mypage/VerificationView.vue'),
+    meta: { title: '현지인 인증', requiresAuth: true },
+  },
+  {
+    path: '/me/withdraw',
+    name: 'withdraw',
+    component: () => import('@/views/mypage/WithdrawView.vue'),
+    meta: { title: '회원 탈퇴', requiresAuth: true },
+  },
+  {
+    path: '/courses',
+    name: 'courses',
+    component: () => import('@/views/courses/CourseListView.vue'),
+    meta: { title: '산책 코스', requiresAuth: true },
+  },
+  {
+    path: '/courses/new',
+    name: 'course-new',
+    component: () => import('@/views/courses/CourseEditorView.vue'),
+    meta: { title: '코스 만들기', requiresAuth: true },
+  },
+  {
+    path: '/courses/:courseId',
+    name: 'course-detail',
+    component: () => import('@/views/courses/CourseDetailView.vue'),
+    props: true,
+    meta: { title: '코스 보기' },
+  },
+  {
+    path: '/courses/:courseId/edit',
+    name: 'course-edit',
+    component: () => import('@/views/courses/CourseEditorView.vue'),
+    props: true,
+    meta: { title: '코스 고치기', requiresAuth: true },
+  },
+  {
+    path: '/chat',
+    name: 'chat',
+    component: () => import('@/views/chat/ChatListView.vue'),
+    meta: { title: '채팅', requiresAuth: true },
+  },
+  {
+    path: '/chat/:roomId',
+    name: 'chat-room',
+    component: () => import('@/views/chat/ChatRoomView.vue'),
+    props: true,
+    meta: { title: '대화', requiresAuth: true },
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    component: () => import('@/views/NotFoundView.vue'),
+    meta: { title: '페이지를 찾을 수 없음' },
+  },
+]
+
+function prefersReducedMotion() {
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+}
+
+/**
+ * 라우터를 만든다. 앱은 아래 기본 인스턴스를 쓰고, 테스트는 memory history로 새로 만든다.
+ * @param {import('vue-router').RouterHistory} [history]
+ */
+export function createAppRouter(history = createWebHistory(import.meta.env.BASE_URL)) {
+  const router = createRouter({
+    history,
+    routes,
+    scrollBehavior(to, from, savedPosition) {
+      if (savedPosition) return savedPosition
+      if (to.hash) return { el: to.hash, behavior: prefersReducedMotion() ? 'auto' : 'smooth' }
+      // 같은 화면에서 쿼리만 바뀌면(필터, 페이지 등) 스크롤을 유지한다.
+      if (to.path === from.path) return false
+      return { top: 0 }
+    },
+  })
+
+  router.beforeEach(async (to) => {
+    if (!to.meta.requiresAuth) return true
+    const auth = useAuthStore()
+    await auth.init() // 이미 끝났으면 바로 돌아온다
+    if (!auth.isLoggedIn) {
+      return { path: '/login', query: { redirect: to.fullPath } }
+    }
+    return true
+  })
+
+  router.afterEach((to) => {
+    const title = to.meta.title
+    document.title = title ? `${title} | Masil` : 'Masil - 천천히 걸어야 보이는 동네'
+  })
+
+  return router
+}
+
+const router = createAppRouter()
+
+export default router

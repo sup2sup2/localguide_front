@@ -1,0 +1,69 @@
+// 에러 코드 → 사용자 안내 문구.
+// 원칙: 무엇이 잘못됐고 어떻게 하면 되는지를 짧게. 사과하지 않는다.
+
+export const ERROR_MESSAGES = {
+  // 공통·요청 형식
+  INVALID_REQUEST: '입력값을 확인해 주세요. 빠졌거나 형식이 맞지 않는 값이 있어요.',
+  INVALID_PAGE_REQUEST: '목록 조건이 올바르지 않아요. 조건을 바꿔 다시 찾아 주세요.',
+  KEYWORD_TOO_LONG: '검색어는 100자 이내로 입력해 주세요.',
+  INVALID_NICKNAME: '닉네임은 한글, 영문, 숫자로 2~12자까지 쓸 수 있어요.',
+  EMPTY_FILE: '빈 파일은 올릴 수 없어요. 내용이 있는 파일을 골라 주세요.',
+  UNSUPPORTED_FILE_TYPE: '올릴 수 없는 파일 형식이에요. jpg, png, gif, webp, pdf, txt, zip 파일만 올릴 수 있어요.',
+  REGION_MISMATCH: '지금 위치가 고른 동네와 달라요. 그 동네에 있을 때 다시 인증해 주세요.',
+
+  // 인증
+  UNAUTHORIZED: '로그인이 필요해요. 다시 로그인해 주세요.',
+  INVALID_REFRESH_TOKEN: '로그인이 만료됐어요. 다시 로그인해 주세요.',
+  REFRESH_TOKEN_REUSED: '보안을 위해 로그아웃됐어요. 다시 로그인해 주세요.',
+  SIGNUP_SESSION_EXPIRED: '가입 시간이 지났어요. 소셜 로그인부터 다시 진행해 주세요.',
+  FORBIDDEN: '이 작업을 할 권한이 없어요.',
+  INVALID_ORIGIN: '허용되지 않은 주소에서 보낸 요청이에요. http://localhost:5173 으로 접속해 주세요.',
+  LOCAL_VERIFICATION_REQUIRED: '현지인 인증이 필요해요. 마이페이지에서 동네를 인증해 주세요.',
+  MEMBER_MISMATCH: '다른 계정으로 로그인된 상태예요. 새로고침한 뒤 다시 시도해 주세요.',
+
+  // 없음
+  PLACE_NOT_FOUND: '관광지 정보를 찾을 수 없어요. 목록에서 다시 골라 주세요.',
+  ROUTE_NOT_FOUND: '경로를 찾을 수 없어요. 출발지, 도착지, 경유지를 바꿔 보세요.',
+  NOT_FOUND: '찾는 내용이 없어요. 삭제됐거나 볼 수 없는 항목이에요.',
+  FILE_NOT_FOUND: '파일을 찾을 수 없어요. 삭제됐거나 볼 수 없는 파일이에요.',
+
+  // 상태 충돌
+  DUPLICATE_NICKNAME: '이미 쓰고 있는 닉네임이에요. 다른 닉네임을 입력해 주세요.',
+  NICKNAME_GENERATION_FAILED: '닉네임을 만들지 못했어요. 처음부터 다시 가입해 주세요.',
+  COURSE_IN_USE: '글에 연결된 코스라 지울 수 없어요. 글에서 코스를 먼저 빼 주세요.',
+  CHAT_ROOM_READ_ONLY: '읽기 전용 대화방이라 메시지를 보낼 수 없어요.',
+
+  // 요청 형식(드묾)
+  METHOD_NOT_ALLOWED: '지원하지 않는 요청이에요. 새로고침한 뒤 다시 시도해 주세요.',
+  NOT_ACCEPTABLE: '지원하지 않는 요청이에요. 새로고침한 뒤 다시 시도해 주세요.',
+  PAYLOAD_TOO_LARGE: '파일이 너무 커요. 10MB 이하 파일을 올려 주세요.',
+  UNSUPPORTED_MEDIA_TYPE: '지원하지 않는 형식으로 보냈어요. 새로고침한 뒤 다시 시도해 주세요.',
+
+  // 서버·외부
+  TMAP_UNAVAILABLE: '지도 서비스를 지금 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.',
+  INTERNAL_ERROR: '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.',
+
+  // 프런트에서 만드는 코드
+  SESSION_ENDED: '로그아웃된 상태예요. 다시 로그인해 주세요.',
+  NETWORK_ERROR: '서버에 연결할 수 없어요. 인터넷 연결을 확인하고 다시 시도해 주세요.',
+  TIMEOUT: '응답이 늦어지고 있어요. 잠시 뒤 다시 시도해 주세요.',
+  CANCELED: '요청을 취소했어요.',
+  UNKNOWN: '요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
+}
+
+const DEFAULT_MESSAGE = ERROR_MESSAGES.UNKNOWN
+
+/**
+ * 에러를 화면에 보여 줄 한국어 문구로 바꾼다.
+ * @param {*} error ApiError, 일반 Error, 또는 코드 문자열
+ * @param {string} [fallback] 매핑이 없을 때 쓸 문구
+ * @returns {string}
+ */
+export function messageOf(error, fallback = DEFAULT_MESSAGE) {
+  if (!error) return fallback
+  const code = typeof error === 'string' ? error : error.code
+  if (code && ERROR_MESSAGES[code]) return ERROR_MESSAGES[code]
+  const status = typeof error === 'object' ? error.status : undefined
+  if (status >= 500) return ERROR_MESSAGES.INTERNAL_ERROR
+  return fallback
+}
