@@ -1,0 +1,547 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+vi.mock('@/api/courses', () => ({
+  searchTmapPlaces: vi.fn(),
+  getRoute: vi.fn(),
+  optimizeCourse: vi.fn(),
+  createCourse: vi.fn(),
+  updateCourse: vi.fn(),
+  getCourse: vi.fn(),
+}))
+vi.mock('@/api/tourSpots', async (importOriginal) => {
+  const actual = await importOriginal()
+  return { ...actual, getTourSpot: vi.fn() }
+})
+// 경로 계산을 기다리지 않고 바로 보내게 한다(디바운스 0).
+vi.mock('@/components/courses/courseModel', async (importOriginal) => {
+  const actual = await importOriginal()
+  return { ...actual, ROUTE_DEBOUNCE_MS: 0 }
+})
+
+const { ApiError } = await import('@/api/http')
+const { searchTmapPlaces, getRoute, optimizeCourse, createCourse, updateCourse, getCourse } = await import('@/api/courses')
+const { getTourSpot } = await import('@/api/tourSpots')
+const { default: CourseEditorView } = await import('./CourseEditorView.vue')
+
+const Blank = { template: '<div />' }
+// 지도만 props를 받는 대역으로 바꾼다(Leaflet 없이). 좌표 변환(geo)은 실제 함수를 쓴다.
+const MapStub = {
+  name: 'MapView',
+  props: ['markers', 'polyline', 'height', 'label', 'fitPadding'],
+  template: '<div class="map-stub" role="region" :aria-label="label"></div>',
+}
+let wrapper = null
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+const place = (id, name, lat = 37.5, lng = 126.9) => ({
+  sourceType: 'TMAP',
+  externalPlaceId: id,
+  placeName: name,
+  address: `${name} 주소`,
+  lat,
+  lng,
+})
+
+const DEP = place('d', '부암동 주민센터', 37.592, 126.963)
+const ARR = place('r', '능금나무길 빵집', 37.596, 126.958)
+const A = place('a', '백석동천 터', 37.594, 126.961)
+const B = place('b', '백사실계곡', 37.595, 126.96)
+const C = place('c', '석파정', 37.597, 126.962)
+
+/** 경유지 n곳에 대한 경로 결과 */
+function routeFor(n, step = 100) {
+  return {
+    totalDistanceM: step * (n + 1),
+    totalDurationSec: 60 * (n + 1),
+    legs: Array.from({ length: n + 1 }, (_, i) => ({ distanceM: step + i, durationSec: 60 })),
+    routePolyline: [
+      [126.963, 37.592],
+      [126.958, 37.596],
+    ],
+  }
+}
+
+async function mountAt(path) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/courses', component: Blank },
+      { path: '/courses/new', component: CourseEditorView },
+      { path: '/courses/:courseId', component: Blank },
+      { path: '/courses/:courseId/edit', component: CourseEditorView, props: true },
+    ],
+  })
+  await router.push(path)
+  await router.isReady()
+  wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router], stubs: { MapView: MapStub } }, attachTo: document.body })
+  await flushPromises()
+  return { w: wrapper, router }
+}
+
+const TARGET_LABEL = { departure: '출발지로', arrival: '도착지로', stop: '경유지에 추가' }
+
+/** 검색 패널에서 장소를 골라 넣는다. */
+async function pick(w, places, where) {
+  const list = Array.isArray(places) ? places : [places]
+  vi.mocked(searchTmapPlaces).mockResolvedValueOnce({
+    content: list,
+    page: 1,
+    size: 20,
+    totalElements: list.length,
+    totalPages: 1,
+  })
+  await w.findAll('.chip').find((b) => b.text() === TARGET_LABEL[where]).trigger('click')
+  await w.find('input[type="search"]').setValue(list[0].placeName)
+  await w.find('form[role="search"]').trigger('submit')
+  await flushPromises()
+  for (const p of list) {
+    await w.find(`button[aria-label="${p.placeName} ${TARGET_LABEL[where]}"]`).trigger('click')
+  }
+  await flushPromises()
+}
+
+const stopNames = (w) => w.findAll('ol.stops > li .stop__name').map((n) => n.text())
+const button = (w, text) => w.findAll('button').find((b) => b.text() === text)
+const statusText = (w) => w.findAll('[role="status"]').map((s) => s.text()).join(' | ')
+
+beforeEach(() => {
+  for (const fn of [searchTmapPlaces, getRoute, optimizeCourse, createCourse, updateCourse, getCourse, getTourSpot]) {
+    vi.mocked(fn).mockReset()
+  }
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  vi.restoreAllMocks()
+})
+
+describe('CourseEditorView 만들기', () => {
+  it('?spotId 관광지를 첫 경유지로 미리 넣는다', async () => {
+    vi.mocked(getTourSpot).mockResolvedValue({
+      spotId: 's1',
+      contentId: '126508',
+      title: '백사실계곡',
+      addr1: '서울 종로구 부암동',
+      mapx: 126.96,
+      mapy: 37.595,
+    })
+    const { w } = await mountAt('/courses/new?spotId=s1')
+    expect(getTourSpot).toHaveBeenCalledWith('s1')
+    expect(stopNames(w)).toEqual(['출발지를 골라 주세요', '백사실계곡', '도착지를 골라 주세요'])
+    expect(w.text()).toContain('백사실계곡을 첫 경유지로 넣었어요')
+    // 출발지·도착지가 없으니 경로는 아직 묻지 않는다
+    expect(getRoute).not.toHaveBeenCalled()
+  })
+
+  it('?spotId 관광지에 좌표가 없으면 넣지 않고 안내만 한다', async () => {
+    vi.mocked(getTourSpot).mockResolvedValue({ spotId: 's1', contentId: '1', title: '어떤 곳', addr1: null, mapx: null, mapy: null })
+    const { w } = await mountAt('/courses/new?spotId=s1')
+    expect(stopNames(w)).toEqual(['출발지를 골라 주세요', '도착지를 골라 주세요'])
+    expect(w.text()).toContain('위치 정보가 없어 경유지로 넣지 못했어요')
+  })
+
+  it('?spotId 관광지 좌표가 (0, 0)이면 실제 geo 검사로 걸러 넣지 않는다', async () => {
+    vi.mocked(getTourSpot).mockResolvedValue({ spotId: 's1', contentId: '1', title: '빈 좌표', addr1: null, mapx: 0, mapy: 0 })
+    const { w } = await mountAt('/courses/new?spotId=s1')
+    expect(stopNames(w)).toEqual(['출발지를 골라 주세요', '도착지를 골라 주세요'])
+    expect(w.text()).toContain('빈 좌표는 위치 정보가 없어 경유지로 넣지 못했어요')
+  })
+
+  it('외부 ID가 없는 장소는 경유지로 넣지 않고 이유를 알린다', async () => {
+    const { w } = await mountAt('/courses/new')
+    await pick(w, { ...A, externalPlaceId: '' }, 'stop')
+    expect(stopNames(w)).toEqual(['출발지를 골라 주세요', '도착지를 골라 주세요'])
+    const alert = w.findAll('[role="alert"]').map((a) => a.text()).join(' ')
+    expect(alert).toContain('"백석동천 터"는 장소 식별 정보가 없거나 올바르지 않아 경유지로 넣을 수 없어요.')
+
+    await pick(w, { ...A, externalPlaceId: 'x'.repeat(51) }, 'stop')
+    expect(stopNames(w)).toHaveLength(2)
+
+    await pick(w, A, 'stop')
+    expect(stopNames(w)).toEqual(['출발지를 골라 주세요', '백석동천 터', '도착지를 골라 주세요'])
+    expect(w.findAll('[role="alert"]')).toHaveLength(0)
+  })
+
+  it('출발지와 도착지를 고르면 RouteReq로 경로를 계산하고 지도에 [lat, lng]로 그린다', async () => {
+    vi.mocked(getRoute).mockResolvedValue(routeFor(0, 900))
+    const { w } = await mountAt('/courses/new')
+    await pick(w, DEP, 'departure')
+    expect(getRoute).not.toHaveBeenCalled()
+    await pick(w, ARR, 'arrival')
+
+    expect(getRoute).toHaveBeenCalledTimes(1)
+    const [body, options] = vi.mocked(getRoute).mock.calls[0]
+    expect(body).toEqual({
+      departure: { name: '부암동 주민센터', lat: 37.592, lng: 126.963 },
+      arrival: { name: '능금나무길 빵집', lat: 37.596, lng: 126.958 },
+      departureTime: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:00:00$/),
+      stops: [],
+    })
+    expect(options.signal).toBeInstanceOf(AbortSignal)
+    expect(w.find('.summary__total').text()).toBe('총 900m, 약 1분')
+    const map = w.findComponent({ name: 'MapView' })
+    expect(map.props('polyline')).toEqual([
+      [37.592, 126.963],
+      [37.596, 126.958],
+    ])
+    expect(map.props('markers').map((m) => m.variant)).toEqual(['start', 'end'])
+  })
+
+  it('늦게 온 경로 응답은 버리고 마지막 요청의 결과만 반영한다', async () => {
+    const first = deferred()
+    const second = deferred()
+    vi.mocked(getRoute).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const { w } = await mountAt('/courses/new')
+    await pick(w, DEP, 'departure')
+    await pick(w, ARR, 'arrival')
+    expect(statusText(w)).toContain('경로를 계산하고 있어요')
+    await pick(w, A, 'stop')
+
+    expect(getRoute).toHaveBeenCalledTimes(2)
+    const firstSignal = vi.mocked(getRoute).mock.calls[0][1].signal
+    expect(firstSignal.aborted).toBe(true)
+
+    second.resolve(routeFor(1, 300))
+    await flushPromises()
+    first.resolve(routeFor(0, 999))
+    await flushPromises()
+
+    expect(w.find('.summary__total').text()).toBe('총 600m, 약 2분')
+    expect(w.findAll('ol.stops > li')[1].text()).toContain('직전 지점에서 300m, 1분')
+  })
+
+  it('순서 최적화는 stopOrder대로 경유지를 바꾸고 함께 온 경로를 쓴다', async () => {
+    vi.mocked(getRoute).mockImplementation(async (body) => routeFor(body.stops.length))
+    const { w } = await mountAt('/courses/new')
+    await pick(w, DEP, 'departure')
+    await pick(w, ARR, 'arrival')
+    await pick(w, [A, B, C], 'stop')
+    const routeCalls = vi.mocked(getRoute).mock.calls.length
+
+    vi.mocked(optimizeCourse).mockResolvedValue({ stopOrder: [2, 0, 1], route: routeFor(3, 500) })
+    await button(w, '순서 최적화').trigger('click')
+    await flushPromises()
+
+    expect(optimizeCourse).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(optimizeCourse).mock.calls[0][0].stops).toEqual([
+      { lat: A.lat, lng: A.lng },
+      { lat: B.lat, lng: B.lng },
+      { lat: C.lat, lng: C.lng },
+    ])
+    expect(stopNames(w)).toEqual(['부암동 주민센터', '석파정', '백석동천 터', '백사실계곡', '능금나무길 빵집'])
+    expect(w.find('.summary__total').text()).toBe('총 2km, 약 4분')
+    // 함께 온 경로를 쓰므로 다시 묻지 않는다
+    expect(getRoute).toHaveBeenCalledTimes(routeCalls)
+    expect(statusText(w)).toContain('추천 순서로 경유지를 바꿨어요.')
+  })
+
+  it('경유지가 2곳보다 적으면 순서 최적화를 쓸 수 없다', async () => {
+    vi.mocked(getRoute).mockImplementation(async (body) => routeFor(body.stops.length))
+    const { w } = await mountAt('/courses/new')
+    await pick(w, DEP, 'departure')
+    await pick(w, ARR, 'arrival')
+    await pick(w, A, 'stop')
+    expect(button(w, '순서 최적화').element.disabled).toBe(true)
+  })
+
+  it('위로·아래로·빼기로 순서를 바꾸고, 알리고, 포커스가 옮긴 항목을 따라간다', async () => {
+    vi.mocked(getRoute).mockImplementation(async (body) => routeFor(body.stops.length))
+    const { w } = await mountAt('/courses/new')
+    await pick(w, DEP, 'departure')
+    await pick(w, ARR, 'arrival')
+    await pick(w, [A, B, C], 'stop')
+    const before = vi.mocked(getRoute).mock.calls.length
+
+    await w.find('button[aria-label="백사실계곡 위로"]').trigger('click')
+    await flushPromises()
+    expect(stopNames(w).slice(1, 4)).toEqual(['백사실계곡', '백석동천 터', '석파정'])
+    expect(statusText(w)).toContain('백사실계곡을 1번째로 옮겼어요.')
+    // 맨 위로 와서 "위로"가 꺼졌으므로 같은 항목의 "아래로"로 간다
+    expect(document.activeElement.getAttribute('aria-label')).toBe('백사실계곡 아래로')
+    // 순서가 바뀌면 경로를 다시 계산한다
+    expect(getRoute).toHaveBeenCalledTimes(before + 1)
+    expect(vi.mocked(getRoute).mock.calls.at(-1)[0].stops[0]).toEqual({ lat: B.lat, lng: B.lng })
+
+    await w.find('button[aria-label="백석동천 터 아래로"]').trigger('click')
+    await flushPromises()
+    expect(stopNames(w).slice(1, 4)).toEqual(['백사실계곡', '석파정', '백석동천 터'])
+    expect(statusText(w)).toContain('백석동천 터를 3번째로 옮겼어요.')
+    expect(document.activeElement.getAttribute('aria-label')).toBe('백석동천 터 위로')
+
+    await w.find('button[aria-label="석파정 빼기"]').trigger('click')
+    await flushPromises()
+    expect(stopNames(w).slice(1, -1)).toEqual(['백사실계곡', '백석동천 터'])
+    expect(statusText(w)).toContain('석파정을 경유지에서 뺐어요.')
+    expect(document.activeElement.getAttribute('aria-label')).toBe('백석동천 터 빼기')
+  })
+
+  it('경유지는 10곳까지만 넣을 수 있다', async () => {
+    vi.mocked(getRoute).mockImplementation(async (body) => routeFor(body.stops.length))
+    const { w } = await mountAt('/courses/new')
+    const many = Array.from({ length: 11 }, (_, i) => place(`p${i}`, `장소${i}`, 37.5 + i / 1000, 126.9))
+    vi.mocked(searchTmapPlaces).mockResolvedValueOnce({ content: many, page: 1, size: 20, totalElements: 11, totalPages: 1 })
+    await w.findAll('.chip').find((b) => b.text() === '경유지에 추가').trigger('click')
+    await w.find('input[type="search"]').setValue('장소')
+    await w.find('form[role="search"]').trigger('submit')
+    await flushPromises()
+    for (let i = 0; i < 10; i += 1) {
+      await w.find(`button[aria-label="장소${i} 경유지에 추가"]`).trigger('click')
+    }
+    await flushPromises()
+
+    expect(w.findAll('ol.stops > li')).toHaveLength(12)
+    const last = w.find('button[aria-label="장소10 경유지에 추가"]')
+    expect(last.element.disabled).toBe(true)
+    expect(w.text()).toContain('경유지는 10곳까지 넣을 수 있어요. 하나를 빼면 더 넣을 수 있어요.')
+  })
+
+  it('필수 값이 없으면 저장하지 않고 이유를 알린다', async () => {
+    const { w } = await mountAt('/courses/new')
+    await button(w, '코스 저장').trigger('click')
+    await flushPromises()
+    expect(createCourse).not.toHaveBeenCalled()
+    const alerts = w.findAll('[role="alert"]').map((a) => a.text())
+    expect(alerts).toContain('코스 이름을 입력해 주세요.')
+    expect(alerts).toContain('출발지를 골라 주세요.')
+    expect(alerts).toContain('도착지를 골라 주세요.')
+    const title = w.find('#' + w.find('label.field__label').attributes('for'))
+    expect(title.attributes('aria-invalid')).toBe('true')
+    expect(title.attributes('aria-describedby')).toContain(w.findAll('.field__error')[0].attributes('id'))
+    expect(document.activeElement).toBe(title.element)
+  })
+
+  it('경로를 계산 중이거나 실패하면 저장을 막고, 다시 계산할 수 있다', async () => {
+    const pending = deferred()
+    vi.mocked(getRoute).mockReturnValueOnce(pending.promise)
+    const { w } = await mountAt('/courses/new')
+    await w.find('input[type="text"]').setValue('부암동 산책')
+    await pick(w, DEP, 'departure')
+    await pick(w, ARR, 'arrival')
+
+    await button(w, '코스 저장').trigger('click')
+    await flushPromises()
+    expect(createCourse).not.toHaveBeenCalled()
+    expect(w.findAll('[role="alert"]').map((a) => a.text()).join(' ')).toContain(
+      '경로를 계산하고 있어요. 계산이 끝나면 저장할 수 있어요.',
+    )
+
+    pending.reject(new ApiError(503, 'TMAP_UNAVAILABLE', 'x'))
+    await flushPromises()
+    expect(w.text()).toContain('지도 서비스를 지금 쓸 수 없어요.')
+    await button(w, '코스 저장').trigger('click')
+    await flushPromises()
+    expect(createCourse).not.toHaveBeenCalled()
+    expect(w.findAll('[role="alert"]').map((a) => a.text()).join(' ')).toContain('경로를 계산하지 못해 저장할 수 없어요.')
+
+    vi.mocked(getRoute).mockResolvedValueOnce(routeFor(0))
+    await button(w, '경로 다시 계산').trigger('click')
+    await flushPromises()
+    expect(getRoute).toHaveBeenCalledTimes(2)
+    expect(w.find('.summary__total').exists()).toBe(true)
+  })
+
+  it('순서 추천을 기다리는 동안에는 저장하지 않는다', async () => {
+    vi.mocked(getRoute).mockImplementation(async (body) => routeFor(body.stops.length))
+    const pending = deferred()
+    vi.mocked(optimizeCourse).mockReturnValue(pending.promise)
+    const { w } = await mountAt('/courses/new')
+    await w.find('input[type="text"]').setValue('코스')
+    await pick(w, DEP, 'departure')
+    await pick(w, ARR, 'arrival')
+    await pick(w, [A, B], 'stop')
+    expect(w.find('.summary__total').exists()).toBe(true)
+
+    await button(w, '순서 최적화').trigger('click')
+    await flushPromises()
+    await button(w, '코스 저장').trigger('click')
+    await flushPromises()
+    expect(createCourse).not.toHaveBeenCalled()
+    expect(w.findAll('[role="alert"]').map((a) => a.text()).join(' ')).toContain('순서 추천을 받는 중이에요.')
+
+    pending.resolve({ stopOrder: [1, 0], route: routeFor(2) })
+    await flushPromises()
+    expect(w.findAll('[role="alert"]')).toHaveLength(0)
+    expect(stopNames(w).slice(1, 3)).toEqual(['백사실계곡', '백석동천 터'])
+  })
+
+  it('경로 결과의 구간 수가 경유지와 맞지 않으면 저장을 막고 다시 계산 버튼을 보인다', async () => {
+    // 경유지 1곳을 넣은 뒤의 응답이 구간 1개(경유지 0곳 모양)로 온다. 다시 계산하면 맞는 응답이 온다.
+    vi.mocked(getRoute)
+      .mockResolvedValueOnce(routeFor(0))
+      .mockResolvedValueOnce(routeFor(0))
+      .mockResolvedValueOnce(routeFor(1))
+    const { w } = await mountAt('/courses/new')
+    await w.find('input[type="text"]').setValue('코스')
+    await pick(w, DEP, 'departure')
+    await pick(w, ARR, 'arrival')
+    await pick(w, A, 'stop')
+    expect(getRoute).toHaveBeenCalledTimes(2)
+    // 경유지 1곳인데 구간 1개(routeFor(0))가 온 상태
+    expect(w.find('.summary__total').exists()).toBe(false)
+    await button(w, '코스 저장').trigger('click')
+    await flushPromises()
+    expect(createCourse).not.toHaveBeenCalled()
+    expect(w.findAll('[role="alert"]').map((a) => a.text()).join(' ')).toContain('경로를 다시 계산해 주세요.')
+
+    await button(w, '경로 다시 계산').trigger('click')
+    await flushPromises()
+    expect(w.find('.summary__total').exists()).toBe(true)
+    expect(button(w, '경로 다시 계산')).toBeUndefined()
+  })
+
+  it('저장하면 CourseReq(legs 매핑, [lng, lat] 경로)를 보내고 상세로 간다', async () => {
+    const route = {
+      totalDistanceM: 1600,
+      totalDurationSec: 2100,
+      legs: [
+        { distanceM: 700, durationSec: 600 },
+        { distanceM: 400, durationSec: 900 },
+        { distanceM: 500, durationSec: 600 },
+      ],
+      routePolyline: [
+        [126.963, 37.592],
+        [126.961, 37.594],
+        [126.958, 37.596],
+      ],
+    }
+    vi.mocked(getRoute).mockImplementation(async (body) => (body.stops.length === 2 ? route : routeFor(body.stops.length)))
+    vi.mocked(createCourse).mockResolvedValue({ courseId: '99' })
+    const { w, router } = await mountAt('/courses/new')
+    await w.find('input[type="text"]').setValue('  부암동 아침 산책 ')
+    await w.find('input[type="datetime-local"]').setValue('2026-12-21T09:00')
+    await pick(w, DEP, 'departure')
+    await pick(w, ARR, 'arrival')
+    await pick(w, [A, B], 'stop')
+
+    await button(w, '코스 저장').trigger('click')
+    await flushPromises()
+
+    expect(createCourse).toHaveBeenCalledTimes(1)
+    expect(createCourse).toHaveBeenCalledWith({
+      title: '부암동 아침 산책',
+      departure: { name: '부암동 주민센터', lat: 37.592, lng: 126.963 },
+      arrival: { name: '능금나무길 빵집', lat: 37.596, lng: 126.958 },
+      departureTime: '2026-12-21T09:00:00',
+      stops: [
+        { sourceType: 'TMAP', externalPlaceId: 'a', placeName: '백석동천 터', address: '백석동천 터 주소', lat: 37.594, lng: 126.961, legDistanceM: 700, legDurationSec: 600 },
+        { sourceType: 'TMAP', externalPlaceId: 'b', placeName: '백사실계곡', address: '백사실계곡 주소', lat: 37.595, lng: 126.96, legDistanceM: 400, legDurationSec: 900 },
+      ],
+      totalDistanceM: 1600,
+      totalDurationSec: 2100,
+      routePolyline: route.routePolyline,
+    })
+    expect(router.currentRoute.value.fullPath).toBe('/courses/99')
+  })
+
+  it('서버 INVALID_REQUEST는 안내 문구로 보여 준다', async () => {
+    vi.mocked(getRoute).mockResolvedValue(routeFor(0))
+    vi.mocked(createCourse).mockRejectedValue(new ApiError(400, 'INVALID_REQUEST', 'x'))
+    const { w, router } = await mountAt('/courses/new')
+    await w.find('input[type="text"]').setValue('코스')
+    await pick(w, DEP, 'departure')
+    await pick(w, ARR, 'arrival')
+    await button(w, '코스 저장').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('입력값을 확인해 주세요.')
+    expect(router.currentRoute.value.fullPath).toBe('/courses/new')
+  })
+
+  it('저장하지 않은 변경이 있으면 떠나기 전에 확인한다', async () => {
+    const { w, router } = await mountAt('/courses/new')
+    await w.find('input[type="text"]').setValue('쓰다 만 코스')
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+
+    await router.push('/courses')
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.fullPath).toBe('/courses/new')
+
+    await router.push('/courses')
+    expect(router.currentRoute.value.fullPath).toBe('/courses')
+  })
+
+  it('바뀐 것이 없으면 묻지 않고 떠난다', async () => {
+    const { router } = await mountAt('/courses/new')
+    const confirm = vi.spyOn(window, 'confirm')
+    await router.push('/courses')
+    expect(confirm).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.fullPath).toBe('/courses')
+  })
+})
+
+describe('CourseEditorView 고치기', () => {
+  const COURSE = {
+    courseId: '5',
+    title: '부암동 아침 산책',
+    editable: true,
+    departure: { name: '부암동 주민센터', lat: 37.592, lng: 126.963 },
+    arrival: { name: '능금나무길 빵집', lat: 37.596, lng: 126.958 },
+    departureTime: '2026-12-21T09:00:00',
+    totalDistanceM: 1600,
+    totalDurationSec: 2100,
+    routePolyline: [
+      [126.963, 37.592],
+      [126.958, 37.596],
+    ],
+    stops: [
+      { stopOrder: 2, sourceType: 'TMAP', externalPlaceId: 'b', placeName: '백사실계곡', address: null, lat: 37.595, lng: 126.96, legDistanceM: 400, legDurationSec: 900 },
+      { stopOrder: 1, sourceType: 'TOUR_API', externalPlaceId: '126', placeName: '백석동천 터', address: '서울 종로구', lat: 37.594, lng: 126.961, legDistanceM: 700, legDurationSec: 600 },
+    ],
+  }
+
+  it('불러온 코스로 채우고 저장된 경로를 그대로 쓴다(경로를 다시 묻지 않음)', async () => {
+    vi.mocked(getCourse).mockResolvedValue(COURSE)
+    const { w } = await mountAt('/courses/5/edit')
+    expect(getCourse).toHaveBeenCalledWith('5')
+    expect(w.find('input[type="text"]').element.value).toBe('부암동 아침 산책')
+    expect(w.find('input[type="datetime-local"]').element.value).toBe('2026-12-21T09:00')
+    expect(stopNames(w)).toEqual(['부암동 주민센터', '백석동천 터', '백사실계곡', '능금나무길 빵집'])
+    expect(w.find('.summary__total').text()).toBe('총 1.6km, 약 35분')
+    expect(w.findAll('ol.stops > li')[3].text()).toContain('직전 지점에서 500m, 10분')
+    expect(getRoute).not.toHaveBeenCalled()
+  })
+
+  it('입력을 바꾸면 다시 계산하고, 저장하면 PUT 후 상세로 간다', async () => {
+    vi.mocked(getCourse).mockResolvedValue(COURSE)
+    vi.mocked(getRoute).mockResolvedValue(routeFor(2, 200))
+    vi.mocked(updateCourse).mockResolvedValue(COURSE)
+    const { w, router } = await mountAt('/courses/5/edit')
+
+    await w.find('button[aria-label="백사실계곡 위로"]').trigger('click')
+    await flushPromises()
+    expect(getRoute).toHaveBeenCalledTimes(1)
+
+    await button(w, '고친 내용 저장').trigger('click')
+    await flushPromises()
+    expect(updateCourse).toHaveBeenCalledTimes(1)
+    const [id, body] = vi.mocked(updateCourse).mock.calls[0]
+    expect(id).toBe('5')
+    expect(body.stops.map((s) => s.placeName)).toEqual(['백사실계곡', '백석동천 터'])
+    expect(body.stops.map((s) => s.legDistanceM)).toEqual([200, 201])
+    expect(body.stops[1].sourceType).toBe('TOUR_API')
+    expect(router.currentRoute.value.fullPath).toBe('/courses/5')
+  })
+
+  it('editable이 false면 상세로 돌려보낸다', async () => {
+    vi.mocked(getCourse).mockResolvedValue({ ...COURSE, editable: false })
+    const { router } = await mountAt('/courses/5/edit')
+    expect(router.currentRoute.value.fullPath).toBe('/courses/5')
+  })
+
+  it('볼 수 없는 코스(404)면 안내한다', async () => {
+    vi.mocked(getCourse).mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'x'))
+    const { w } = await mountAt('/courses/5/edit')
+    expect(w.text()).toContain('고칠 수 없는 코스예요')
+  })
+})
