@@ -121,7 +121,7 @@ button {
 .input {
   min-height: var(--tap);
   padding: 0 14px;
-  border: 1px solid var(--c-line-strong);
+  border: 1px solid var(--c-field-border);
   border-radius: var(--r-md);
   background: var(--c-white);
   color: var(--c-ink);

@@ -6,7 +6,8 @@
   --c-mustard: #e0a526; /* 위 글자는 ink */
   --c-sage: #eef3ee; /* 히어로·구역 배경, 관광공사 태그 바탕 */
   --c-line: #dce5de;
-  --c-line-strong: #cbd5ce; /* 칩·입력 테두리 */
+  --c-line-strong: #cbd5ce; /* 칩·구분 테두리 */
+  --c-field-border: #76877f; /* 입력칸·select 테두리: 흰 바탕 3.79:1, sage 3.37:1 (WCAG 1.4.11) */
   --c-ink: #22302b;
   --c-muted: #4d5a55;
   --c-white: #ffffff;

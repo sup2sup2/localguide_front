@@ -61,6 +61,9 @@ src/
   components/
     layout/       AppHeader, AppFooter
     common/       BaseButton, ChipGroup, EmptyState, ErrorNotice, LoadingBlock, PageHeader, ConfirmDialog
+    contents/     ContentCard(목록 카드), SearchForm·RegionSelect(동네·키워드 검색), PaginationNav(쪽 이동),
+                  exploreQuery.js(둘러보기 조건 ↔ URL 쿼리), regionCache.js(지역 목록 캐시)
+    map/          MapView(공용 Leaflet 지도), geo.js(좌표 검사, [lng, lat] → [lat, lng] 변환)
   views/          화면(기능별 폴더)
   utils/          format.js(거리·시간·날짜), contentTypes.js(유형 8개), text.js(HTML 제거)
   styles/         tokens.css(디자인 토큰), base.css(리셋·타이포·공통 유틸)
@@ -91,3 +94,13 @@ src/
 - 파일 내려받기는 Bearer가 필요하므로 `<img src>`로 쓰지 말고 `downloadBlob()` → `URL.createObjectURL`(다 쓰면 해제).
 - TourAPI `overview`·`homepage`에는 HTML이 섞여 있다. `v-html` 대신 `stripHtml()`, `extractFirstUrl()`을 쓴다.
 - 지도는 Leaflet + OSM 타일(키 불필요). 경로 `routePolyline`은 `[lng, lat]`이므로 Leaflet에 넣을 때 뒤집는다.
+
+## 화면 간 약속
+
+- 공용 지도 `src/components/map/MapView.vue`: `markers`(`[{lat, lng, label?, title?, variant?: 'default'|'start'|'end'}]`),
+  `polyline`(`[[lat, lng], ...]` Leaflet 순서), `height`, `fitPadding`, `label`(지도 영역 이름).
+  백엔드 `routePolyline`(`[lng, lat]`)은 `src/components/map/geo.js`의 `toLatLngs()`로 바꿔 넘긴다.
+- 관광지 상세의 "이 장소로 코스 만들기"는 `/courses/new?spotId={spotId}`로 간다.
+  코스 편집 화면은 이 쿼리를 받으면 `getTourSpot(spotId)` → `tourSpotToStop()`으로 경유지에 넣는다.
+- 둘러보기(`/explore`) 조건은 URL 쿼리 `source`, `sidoCode`, `sigunguCode`, `contentTypeId`, `keyword`, `sort`, `page`로 주고받는다.
+  기본값(`ALL`, `latest`, 1쪽 등)은 쿼리에서 뺀다.
