@@ -47,6 +47,8 @@ vite 8만 보면 `^20.19.0 || >=22.12.0`이지만, 테스트 도구(jsdom 31, vi
 | `npm run lint` | ESLint (flat config, eslint-plugin-vue) |
 | `npm run test` | Vitest (jsdom) |
 
+`npm run test`는 `scripts/run-vitest.mjs`를 거쳐 vitest를 실행한다. Windows에서 소문자 드라이브 경로(`c:/...`)로 실행하면 vitest가 두 번 올라가 "failed to find the runner"로 실패하므로, 래퍼가 실제 경로로 바로잡는다. vitest를 직접 부를 때는 `node scripts/run-vitest.mjs run`을 쓴다.
+
 ## 폴더 구조
 
 ```
