@@ -148,6 +148,20 @@ describe('CourseEditorView 만들기', () => {
     expect(getRoute).not.toHaveBeenCalled()
   })
 
+  it('?spotId가 여러 개면 순서대로 넣고, 넣지 못한 곳은 이유를 알린다', async () => {
+    const spot = (spotId, title, mapx) => ({ spotId, contentId: `c${spotId}`, title, addr1: null, mapx, mapy: 37.595 })
+    vi.mocked(getTourSpot).mockImplementation(async (id) => {
+      if (id === 's3') throw new ApiError(404, 'PLACE_NOT_FOUND', 'x')
+      return { s1: spot('s1', '백사실계곡', 126.96), s2: spot('s2', '윤동주문학관', 126.965), s4: spot('s4', '어떤 곳', null) }[id]
+    })
+    const { w } = await mountAt('/courses/new?spotId=s1&spotId=s2&spotId=s2&spotId=s3&spotId=s4')
+    expect(getTourSpot).toHaveBeenCalledTimes(4)
+    expect(stopNames(w)).toEqual(['출발지를 골라 주세요', '백사실계곡', '윤동주문학관', '도착지를 골라 주세요'])
+    expect(w.text()).toContain('고른 2곳을 경유지로 넣었어요')
+    expect(w.text()).toContain('관광지를 경유지로 넣지 못했어요')
+    expect(w.text()).toContain('어떤 곳은 위치 정보가 없어')
+  })
+
   it('?spotId 관광지에 좌표가 없으면 넣지 않고 안내만 한다', async () => {
     vi.mocked(getTourSpot).mockResolvedValue({ spotId: 's1', contentId: '1', title: '어떤 곳', addr1: null, mapx: null, mapy: null })
     const { w } = await mountAt('/courses/new?spotId=s1')

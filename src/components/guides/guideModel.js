@@ -166,9 +166,9 @@ export function validateGuide(form, { recruit = null, now = new Date() } = {}) {
  * 등록·수정 요청 본문. 지역은 등록할 때만 보낸다.
  * 일시를 바꾸지 않았으면 저장된 값을 그대로 보낸다. 초가 잘리면 서버가 일시를 바꾼 것으로 본다.
  * @param {ReturnType<typeof emptyGuideForm>} form
- * @param {{regionCode?: string, recruit?: object|null}} [options]
+ * @param {{regionCode?: string, recruit?: object|null, fileIds?: string[]}} [options] fileIds는 올려 둔 사진을 보여 줄 순서대로
  */
-export function buildGuideRequest(form, { regionCode, recruit = null } = {}) {
+export function buildGuideRequest(form, { regionCode, recruit = null, fileIds = [] } = {}) {
   return {
     ...(regionCode ? { regionCode } : {}),
     courseId: form.courseId || null,
@@ -178,5 +178,6 @@ export function buildGuideRequest(form, { regionCode, recruit = null } = {}) {
     meetingPlace: form.meetingPlace.trim(),
     maxParticipants: form.maxParticipants,
     feeAmount: form.feeAmount,
+    fileIds,
   }
 }

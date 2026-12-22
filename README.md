@@ -116,7 +116,9 @@ src/
   백엔드 `routePolyline`(`[lng, lat]`)은 `src/components/map/geo.js`의 `toLatLngs()`로 바꿔 넘긴다.
 - 장소 검색 패널 `src/components/courses/PlaceSearchPanel.vue`: 코스 편집 밖에서는 `targets`(`[{value, label}]`)로 넣을 곳을 정한다.
   하나만 주면 고르는 칩이 사라진다(노트 쓰기에서 사용).
-- 현지인 노트의 새 사진은 저장을 누를 때 올린다. 미리 올리면 글쓰기를 그만둘 때 서버에 파일이 남는다.
+- 현지인 노트와 투어의 새 사진은 저장을 누를 때 올린다. 미리 올리면 글쓰기를 그만둘 때 서버에 파일이 남는다.
+  투어 사진은 목록에서 한꺼번에 받으므로 긴 변이 1600px보다 크면 `shrinkPhoto()`로 줄여 올린다(gif 제외).
+- 투어 카드(`GuideCard.vue`)는 첫 사진만 받는다. 누르면 `GuidePhotoViewer.vue`가 카드를 채우고, "돌아가기"를 누르면 작은 사진 자리로 줄어든다. 나머지 사진은 넘길 때 받는다.
 - 참가비 결제: 투어 상세(`FeePayment.vue`)가 주문을 만들어 토스 결제창을 열고, 토스가 `/guides/:recruitId/payment/success`나 `fail`로 돌려보낸다.
   `success`에 와도 아직 결제된 것이 아니다. 이 화면이 `POST /payments/confirm`을 불러야 결제된다. 같은 요청은 다시 보내도 한 번만 결제된다.
   결과를 모르는 오류(503, 시간 초과)에서는 새로 결제하게 하지 않고 같은 요청을 다시 보낸다.
@@ -126,7 +128,13 @@ src/
   백엔드에 `GEMINI_API_KEY`와 `TMAP_APP_KEY`가 있어야 하고, 회원마다 하루 10번까지 쓸 수 있다.
 - 대화 요약 `src/components/chat/ChatSummaryDialog.vue`: 메시지가 외부 AI(Google Gemini)로 나가므로 안내를 먼저 보이고 "요약하기"를 눌러야 요청한다.
   회원마다 하루 10번까지 쓸 수 있고, 이 요청의 타임아웃은 60초다. 결과는 브라우저에 저장하지 않아 닫으면 사라진다.
-- 관광지 상세의 "이 장소로 코스 만들기"는 `/courses/new?spotId={spotId}`로 간다.
+- 관광지 상세는 관광공사 사진, 소개글 원문, 이용 정보로 시작한다. 회원이 "AI로 한눈에 보기"를 누르면
+  `useSpotGuide()`로 AI 소개를 받는 동안 원래 화면을 두고, 다 받으면 한 줄 소개, 추천도, 이용 정보, 즐길 거리, 근처 장소, 추천 대상을 위에서부터 펼친다. 실패하면 원문과 다시 시도 버튼을 보여 준다.
+  한 번 펼친 장소는 `openedSpots.js`가 회원별로 localStorage에 기억해 다시 들어와도 펼친 채로 보인다. 이때는 애니메이션을 쓰지 않는다.
+- 추천도(`SpotTaste.vue`)는 서버가 저장한 코스와 좋아요로 계산한 `taste`를 문장으로 바꿔 보인다(`tasteModel.js`). `taste`가 `null`이면 숨긴다.
+- 관광지 사진(`SpotGallery.vue`)은 한 장씩 넘겨 보고 자르지 않는다. TourAPI가 주는 `_image2_`(폭 940px)를 먼저 보이고, 같은 이름의 원본 `_image1_`이 있고 더 크면 바꾼다(`SpotPhoto.vue`).
+- 네이버 후기·검색 링크는 `src/utils/naver.js`가 장소 이름과 지역으로 만든다. API 키는 쓰지 않는다.
+- 관광지 상세의 "이 장소로 코스 만들기"는 `/courses/new?spotId={spotId}`로 간다. 근처 장소를 함께 고르면 `spotId`를 여러 번 붙인다(고른 순서).
   코스 편집 화면은 이 쿼리를 받으면 `getTourSpot(spotId)` → `tourSpotToStop()`으로 경유지에 넣는다.
 - 둘러보기(`/explore`) 조건은 URL 쿼리 `source`, `sidoCode`, `sigunguCode`, `contentTypeId`, `keyword`, `sort`, `page`로 주고받는다.
   기본값(`ALL`, `latest`, 1쪽 등)은 쿼리에서 뺀다.

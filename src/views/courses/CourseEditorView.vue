@@ -1,6 +1,6 @@
 <script setup>
 // 코스 만들기(/courses/new)와 고치기(/courses/:courseId/edit). 회원 전용.
-// - 출발지·도착지·경유지는 장소 검색 패널에서 고른다. /courses/new?spotId= 로 오면 그 관광지를 경유지로 미리 넣는다.
+// - 출발지·도착지·경유지는 장소 검색 패널에서 고른다. /courses/new?spotId= 로 오면 그 관광지를 경유지로 미리 넣는다(여러 개 가능).
 // - 출발지와 도착지가 정해지면 경로를 계산한다(마지막 입력의 결과만 반영, useRoutePlanner).
 // - 저장은 지금 입력과 맞는 경로 결과가 있을 때만 한다. 거리·시간·경로는 그 결과를 그대로 보낸다.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
@@ -495,26 +495,34 @@ function markReady() {
   snapshot.value = currentState.value
 }
 
-async function prefillSpot(spotId, id) {
-  try {
-    const spot = await getTourSpot(spotId)
-    if (id !== initSeq) return
+/** 관광지 상세에서 고른 곳을 고른 순서대로 경유지에 넣는다. 넣지 못한 곳은 이유를 알린다. */
+async function prefillSpots(spotIds, id) {
+  const results = await Promise.allSettled(spotIds.map((spotId) => getTourSpot(spotId)))
+  if (id !== initSeq) return
+  const added = []
+  const problems = []
+  for (const { value: spot, reason } of results) {
+    if (reason) {
+      problems.push(`관광지를 경유지로 넣지 못했어요. ${messageOf(reason)}`)
+      continue
+    }
     const name = spot?.title || '고른 관광지'
     const stop = toStop(tourSpotToStop(spot))
     // 좌표 검사(hasCoords → 공용 지도 isValidLatLng)와 ID·이름 검사를 저장 때와 같은 기준으로 한다.
-    if (stopProblem(stop)) {
-      spotNotice.value = {
-        text: hasCoords(stop)
-          ? `${withTopic(name)} 경유지로 넣을 수 없는 장소예요. 아래 장소 찾기에서 직접 골라 주세요.`
-          : `${withTopic(name)} 위치 정보가 없어 경유지로 넣지 못했어요. 아래 장소 찾기에서 직접 골라 주세요.`,
-      }
-      return
-    }
-    stops.value = [stop]
-    spotNotice.value = { text: `${withObject(name)} 첫 경유지로 넣었어요. 출발지와 도착지를 골라 주세요.` }
-  } catch (e) {
-    if (id !== initSeq) return
-    spotNotice.value = { text: `관광지를 경유지로 넣지 못했어요. ${messageOf(e)}`, error: true }
+    if (!stopProblem(stop)) added.push({ name, stop })
+    else if (hasCoords(stop)) problems.push(`${withTopic(name)} 경유지로 넣을 수 없는 장소예요. 아래 장소 찾기에서 직접 골라 주세요.`)
+    else problems.push(`${withTopic(name)} 위치 정보가 없어 경유지로 넣지 못했어요. 아래 장소 찾기에서 직접 골라 주세요.`)
+  }
+  stops.value = added.map((a) => a.stop)
+  const done =
+    added.length === 1
+      ? `${withObject(added[0].name)} 첫 경유지로 넣었어요. 출발지와 도착지를 골라 주세요.`
+      : added.length
+        ? `고른 ${added.length}곳을 경유지로 넣었어요. 출발지와 도착지를 골라 주세요.`
+        : ''
+  spotNotice.value = {
+    text: [done, ...problems].filter(Boolean).join(' '),
+    error: !added.length && results.every((r) => r.reason),
   }
 }
 
@@ -556,8 +564,8 @@ async function init() {
     await loadCourse(id)
     return
   }
-  const spotId = typeof route.query.spotId === 'string' ? route.query.spotId : null
-  if (spotId) await prefillSpot(spotId, id)
+  const spotIds = [...new Set([route.query.spotId].flat().filter(Boolean))].slice(0, MAX_STOPS)
+  if (spotIds.length) await prefillSpots(spotIds, id)
   if (id !== initSeq) return
   markReady()
 }

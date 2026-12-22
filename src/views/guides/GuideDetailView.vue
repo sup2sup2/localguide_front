@@ -14,6 +14,7 @@ import GuideCourse from '@/components/guides/GuideCourse.vue'
 import GuideStatusTag from '@/components/guides/GuideStatusTag.vue'
 import { formatFee, formatMeeting, isActive } from '@/components/guides/guideModel'
 import { useLoader } from '@/components/mypage/useLoader'
+import PostGallery from '@/components/posts/PostGallery.vue'
 
 const ACTIONS = {
   close: {
@@ -172,6 +173,7 @@ watch(
               <dd>{{ formatFee(recruit.feeAmount) }}</dd>
             </div>
           </dl>
+          <PostGallery v-if="recruit.images?.length" :images="recruit.images" :title="recruit.title" />
           <section aria-labelledby="guide-about">
             <h2 id="guide-about" class="guide__h2">투어 소개</h2>
             <p class="guide__description">{{ recruit.description }}</p>

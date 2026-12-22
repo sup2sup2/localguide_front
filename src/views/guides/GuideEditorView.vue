@@ -5,6 +5,7 @@
 // - 승인한 참여자가 있으면 일시·장소·참가비를 잠그고, 정원은 승인 인원까지만 줄일 수 있다.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
+import { uploadFile } from '@/api/files'
 import { createGuideRecruit, getGuideRecruit, updateGuideRecruit } from '@/api/guideRecruits'
 import { getMyCourses } from '@/api/users'
 import { getMyVerification } from '@/api/verification'
@@ -29,6 +30,8 @@ import {
 import { keepValueOnWheel } from '@/components/guides/numberWheel'
 import { useLoader } from '@/components/mypage/useLoader'
 import { regionNameOf, verificationState } from '@/components/mypage/verification'
+import PostPhotoPicker from '@/components/posts/PostPhotoPicker.vue'
+import { shrinkPhoto } from '@/utils/shrinkPhoto'
 import { toLocalIsoString } from '@/utils/format'
 
 /** 화면에 놓인 순서. 저장할 때 첫 오류로 포커스를 옮긴다. */
@@ -51,6 +54,8 @@ const loadError = ref(null)
 const verification = ref('none')
 
 const form = ref(emptyGuideForm())
+/** PostPhotoPicker가 쓰는 사진 목록. 새 사진은 저장할 때 올린다. */
+const photos = ref([])
 /** 입력칸의 max(분까지). 이것이 없으면 연도가 6자리까지 들어간다. */
 const meetingMax = toLocalIsoString(latestMeeting()).slice(0, 16)
 const region = ref({ code: '', name: '' })
@@ -67,6 +72,7 @@ const submitted = ref(false)
 const saving = ref(false)
 const saveError = ref(null)
 const saved = ref(false)
+const progress = ref('')
 const errors = computed(() => (submitted.value ? validateGuide(form.value, { recruit: recruit.value }) : {}))
 
 /** 입력칸의 id와 오류·안내 연결. 안내 문구가 있는 칸은 hint를 준다. */
@@ -78,6 +84,23 @@ function fieldAttrs(name, { hint = false } = {}) {
     'aria-describedby': ids.join(' ') || undefined,
   }
 }
+
+/** 아직 올리지 않은 사진을 올리고, 보여 줄 순서대로 파일 ID를 준다. 다시 저장할 때 이미 올린 사진은 건너뛴다. */
+async function uploadPhotos() {
+  const waiting = photos.value.filter((p) => !p.fileId)
+  for (const [i, photo] of waiting.entries()) {
+    progress.value = `사진을 올리고 있어요. ${i + 1}/${waiting.length}`
+    photo.fileId = (await uploadFile(await shrinkPhoto(photo.file), 'GUIDE_RECRUIT')).fileId
+  }
+  progress.value = ''
+  return photos.value.map((p) => p.fileId)
+}
+
+function clearPhotos() {
+  for (const p of photos.value) if (p.preview) URL.revokeObjectURL(p.preview)
+  photos.value = []
+}
+onBeforeUnmount(clearPhotos)
 
 async function save() {
   if (saving.value) return
@@ -92,9 +115,10 @@ async function save() {
   }
   saving.value = true
   try {
+    const fileIds = await uploadPhotos()
     let id = props.recruitId
-    if (isEdit.value) await updateGuideRecruit(id, buildGuideRequest(form.value, { recruit: recruit.value }))
-    else id = (await createGuideRecruit(buildGuideRequest(form.value, { regionCode: region.value.code }))).recruitId
+    if (isEdit.value) await updateGuideRecruit(id, buildGuideRequest(form.value, { recruit: recruit.value, fileIds }))
+    else id = (await createGuideRecruit(buildGuideRequest(form.value, { regionCode: region.value.code, fileIds }))).recruitId
     saved.value = true
     router.replace(`/guides/${encodeURIComponent(id)}`)
   } catch (e) {
@@ -103,6 +127,7 @@ async function save() {
     if (e?.code === 'RECRUIT_EDIT_RESTRICTED') refreshLimits()
   } finally {
     saving.value = false
+    progress.value = ''
   }
 }
 
@@ -120,7 +145,8 @@ async function refreshLimits() {
 
 // ---- 저장하지 않은 변경 ----
 const snapshot = ref('')
-const dirty = computed(() => phase.value === 'ready' && !saved.value && JSON.stringify(form.value) !== snapshot.value)
+const currentState = computed(() => JSON.stringify([form.value, photos.value.map((p) => p.key)]))
+const dirty = computed(() => phase.value === 'ready' && !saved.value && currentState.value !== snapshot.value)
 
 function confirmLeave() {
   return !dirty.value || window.confirm('저장하지 않은 변경이 있어요. 이 화면을 나갈까요?')
@@ -165,6 +191,7 @@ async function prepareEdit(isCurrent) {
   }
   recruit.value = r
   form.value = toGuideForm(r)
+  photos.value = (r.images || []).map((i) => ({ key: i.fileId, fileId: i.fileId, file: null, preview: null }))
   region.value = { code: r.regionCode, name: r.regionName }
   phase.value = 'ready'
 }
@@ -176,13 +203,14 @@ async function init() {
   loadError.value = null
   recruit.value = null
   form.value = emptyGuideForm()
+  clearPhotos()
   submitted.value = false
   saveError.value = null
   saved.value = false
   try {
     await (isEdit.value ? prepareEdit(isCurrent) : prepareNew(isCurrent))
     if (!isCurrent()) return
-    snapshot.value = JSON.stringify(form.value)
+    snapshot.value = currentState.value
     if (phase.value === 'ready') courses.load()
   } catch (e) {
     if (!isCurrent()) return
@@ -258,6 +286,12 @@ watch(() => props.recruitId, init, { immediate: true })
             {{ errors.description }}
           </p>
         </div>
+      </section>
+
+      <section class="panel" :aria-labelledby="idOf('photo-title')">
+        <h2 :id="idOf('photo-title')" class="panel__title">사진 <span class="panel__optional">(선택)</span></h2>
+        <p class="panel__desc">첫 사진이 투어 목록에 보여요. jpg, png, gif, webp 파일을 한 장에 10MB까지 올릴 수 있어요.</p>
+        <PostPhotoPicker v-model="photos" class="field" :disabled="saving" />
       </section>
 
       <section class="panel" :aria-labelledby="idOf('meeting')">
@@ -356,6 +390,7 @@ watch(() => props.recruitId, init, { immediate: true })
 
       <div class="save">
         <ErrorNotice v-if="saveError" :error="saveError" />
+        <p class="save__progress" role="status">{{ progress }}</p>
         <div class="save__actions">
           <BaseButton type="submit" :loading="saving">{{ isEdit ? '고친 내용 저장' : '투어 열기' }}</BaseButton>
           <BaseButton variant="ghost" :to="isEdit ? detailPath : '/guides'">취소</BaseButton>
@@ -472,6 +507,10 @@ watch(() => props.recruitId, init, { immediate: true })
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.save__progress:empty {
+  display: none;
 }
 
 .save__actions {

@@ -21,6 +21,7 @@ const applicationPath = (applicationId) => `/guide-applications/${encodeURICompo
  * @property {RecruitStatus} status
  * @property {boolean} hidden
  * @property {string} createdAt
+ * @property {{fileId: string, url: string}[]} images 보여 줄 순서. 없으면 빈 배열
  *
  * @typedef {Object} GuideApplication
  * @property {string} applicationId
@@ -48,6 +49,7 @@ const applicationPath = (applicationId) => `/guide-applications/${encodeURICompo
  * @property {string} meetingPlace
  * @property {number} maxParticipants
  * @property {number} feeAmount
+ * @property {string[]} fileIds 올려 둔 사진(GUIDE_RECRUIT)을 보여 줄 순서대로 10장까지. 고칠 때 빼면 지워진다
  */
 
 /**
