@@ -69,6 +69,18 @@ export function stripHtml(html) {
 }
 
 /**
+ * HTML 또는 평문을 빈 줄 없는 문단 목록으로 나눈다.
+ * @param {string|null|undefined} html
+ * @returns {string[]}
+ */
+export function toParagraphs(html) {
+  return stripHtml(html)
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+}
+
+/**
  * HTML 또는 평문에서 첫 http(s) 주소를 꺼낸다. href 속성을 먼저 보고, 없으면 본문 글자에서 찾는다.
  * javascript: 등 다른 스킴은 돌려주지 않는다.
  * @param {string|null|undefined} html
