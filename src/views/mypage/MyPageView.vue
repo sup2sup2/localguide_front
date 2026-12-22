@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getMyApplications, getMyCourses, getMyPosts, getMyRecruits } from '@/api/users'
 import { getMyVerification } from '@/api/verification'
+import { useAdminStore } from '@/stores/admin'
 import { useAuthStore } from '@/stores/auth'
 import { formatDate, formatDuration } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
@@ -22,6 +23,7 @@ const PROVIDER_LABELS = { KAKAO: '카카오', GOOGLE: 'Google' }
 
 const router = useRouter()
 const auth = useAuthStore()
+const admin = useAdminStore()
 
 const providerLabel = computed(() => {
   const p = auth.user?.provider
@@ -72,6 +74,7 @@ onMounted(() => {
   posts.load()
   applications.load()
   recruits.load()
+  admin.check() // 관리자일 때만 링크를 보인다. 확인에 실패하면 링크만 숨는다
 })
 </script>
 
@@ -79,7 +82,11 @@ onMounted(() => {
   <div class="mypage">
     <div class="mypage__band">
       <div class="container mypage__band-inner">
-        <PageHeader title="마이페이지" />
+        <PageHeader title="마이페이지">
+          <template v-if="admin.isAdmin" #actions>
+            <BaseButton to="/admin" variant="secondary">관리자 화면</BaseButton>
+          </template>
+        </PageHeader>
 
         <div class="mypage__cards">
           <section class="card" aria-labelledby="profile-title">

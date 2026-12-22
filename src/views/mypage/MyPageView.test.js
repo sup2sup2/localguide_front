@@ -17,11 +17,13 @@ vi.mock('@/api/users', () => ({
   getMyRecruits: vi.fn(),
 }))
 vi.mock('@/api/verification', () => ({ getMyVerification: vi.fn() }))
+vi.mock('@/api/admin', () => ({ getAdminUsers: vi.fn(), runTourSync: vi.fn() }))
 vi.mock('@/api/auth', () => ({ logout: vi.fn(async () => null), oauthLoginUrl: (p) => `/oauth2/authorization/${p}` }))
 
 const { ApiError } = await import('@/api/http')
 const { getMyApplications, getMyCourses, getMyPosts, getMyRecruits } = await import('@/api/users')
 const { getMyVerification } = await import('@/api/verification')
+const { getAdminUsers } = await import('@/api/admin')
 const { logout: apiLogout } = await import('@/api/auth')
 const { getAccessToken, setAccessToken } = await import('@/api/token')
 const { useAuthStore } = await import('@/stores/auth')
@@ -48,6 +50,7 @@ async function mountView() {
       { path: '/posts/new', component: Blank },
       { path: '/posts/:postId', component: Blank },
       ...['/guides/new', '/guides/:recruitId', '/me/payments', '/me/settlements'].map((path) => ({ path, component: Blank })),
+      { path: '/admin', component: Blank },
     ],
   })
   await router.push('/me')
@@ -84,6 +87,7 @@ beforeEach(() => {
   vi.mocked(getMyApplications).mockReset().mockResolvedValue([])
   vi.mocked(getMyRecruits).mockReset().mockResolvedValue([])
   vi.mocked(apiLogout).mockClear()
+  vi.mocked(getAdminUsers).mockReset().mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'))
 })
 
 afterEach(() => {
@@ -196,6 +200,22 @@ describe('MyPageView', () => {
     expect(getAccessToken()).toBe(null)
     expect(auth.isLoggedIn).toBe(false)
     expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  it('관리자일 때만 관리자 화면 링크를 보인다', async () => {
+    vi.mocked(getAdminUsers).mockResolvedValue({ content: [], totalElements: 0, totalPages: 0 })
+    const { w } = await mountView()
+    expect(w.find('a[href="/admin"]').exists()).toBe(true)
+  })
+
+  it.each([
+    ['관리자가 아니면', new ApiError(403, 'FORBIDDEN', 'x')],
+    ['확인에 실패하면', new ApiError(0, 'NETWORK_ERROR', 'x')],
+  ])('%s 관리자 화면 링크를 숨기고 나머지는 그대로 보인다', async (_name, error) => {
+    vi.mocked(getAdminUsers).mockRejectedValue(error)
+    const { w } = await mountView()
+    expect(w.find('a[href="/admin"]').exists()).toBe(false)
+    expect(w.find('[role="alert"]').exists()).toBe(false)
   })
 
   it('회원 탈퇴 링크가 있다', async () => {

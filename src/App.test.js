@@ -16,6 +16,8 @@ vi.mock('@/api/users', () => ({
   getMyRecruits: vi.fn(async () => []),
 }))
 vi.mock('@/api/verification', () => ({ getMyVerification: vi.fn(async () => ({ verified: false })) }))
+// 마이페이지가 관리자인지 확인할 때 부른다
+vi.mock('@/api/admin', () => ({ getAdminUsers: vi.fn(async () => emptyPage), runTourSync: vi.fn() }))
 vi.mock('@/api/auth', () => ({
   logout: vi.fn(async () => null),
   oauthLoginUrl: (p) => `/oauth2/authorization/${p}`,
