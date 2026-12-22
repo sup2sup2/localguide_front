@@ -112,7 +112,7 @@ watch(
           <tbody>
             <tr v-for="log in items" :key="log.syncId">
               <td>{{ labelOf(SYNC_TYPE_LABELS, log.syncType) }}</td>
-              <td>{{ formatTargetDate(log.targetDate) }}</td>
+              <td class="logs__date">{{ formatTargetDate(log.targetDate) }}</td>
               <td>
                 {{ formatCount(log.insertedCount) }} / {{ formatCount(log.updatedCount) }} /
                 {{ formatCount(log.hiddenCount) }}
@@ -193,6 +193,10 @@ watch(
 
 .logs th {
   background: var(--c-sage);
+  white-space: nowrap;
+}
+
+.logs__date {
   white-space: nowrap;
 }
 
