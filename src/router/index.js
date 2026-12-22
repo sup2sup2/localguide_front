@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 // 각 뷰 파일 경로가 기능 브랜치의 소유 범위다.
-// contents: views/contents, posts: views/posts, auth: views/auth, mypage: views/mypage, courses: views/courses, chat: views/chat
+// contents: views/contents, posts: views/posts, auth: views/auth, mypage: views/mypage, courses: views/courses, guides: views/guides, chat: views/chat
 const routes = [
   {
     path: '/',
@@ -98,6 +98,32 @@ const routes = [
     component: () => import('@/views/courses/CourseEditorView.vue'),
     props: true,
     meta: { title: '코스 고치기', requiresAuth: true },
+  },
+  {
+    path: '/guides',
+    name: 'guides',
+    component: () => import('@/views/guides/GuideListView.vue'),
+    meta: { title: '동네 투어' },
+  },
+  {
+    path: '/guides/new',
+    name: 'guide-new',
+    component: () => import('@/views/guides/GuideEditorView.vue'),
+    meta: { title: '투어 열기', requiresAuth: true },
+  },
+  {
+    path: '/guides/:recruitId',
+    name: 'guide-detail',
+    component: () => import('@/views/guides/GuideDetailView.vue'),
+    props: true,
+    meta: { title: '동네 투어' },
+  },
+  {
+    path: '/guides/:recruitId/edit',
+    name: 'guide-edit',
+    component: () => import('@/views/guides/GuideEditorView.vue'),
+    props: true,
+    meta: { title: '투어 고치기', requiresAuth: true },
   },
   {
     path: '/chat',
