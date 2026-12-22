@@ -286,13 +286,14 @@ describe('ChatRoomView 입력', () => {
     expect(chatSocket.publish).not.toHaveBeenCalled()
   })
 
-  it('/user/queue/errors로 온 오류를 alert로 보이고 쓴 글을 되돌린다', async () => {
+  it.each(['CHAT_ROOM_READ_ONLY', 'CHAT_PARTNER_LEFT'])('/user/queue/errors로 온 오류(%s)를 alert로 보이고 쓴 글을 되돌린다', async (code) => {
     const { w, ta } = await ready()
     await ta.setValue('안녕')
     await ta.trigger('keydown', { key: 'Enter' })
-    errorSub().onMessage({ success: false, code: 'CHAT_ROOM_READ_ONLY', message: 'x', data: null })
+    errorSub().onMessage({ success: false, code, message: 'x', data: null })
     await flushPromises()
-    expect(w.find('[role="alert"]').text()).toBe(ERROR_MESSAGES.CHAT_ROOM_READ_ONLY)
+    expect(ERROR_MESSAGES[code]).toBeTruthy()
+    expect(w.find('[role="alert"]').text()).toBe(ERROR_MESSAGES[code])
     expect(ta.element.value).toBe('안녕')
     expect(w.find('.composer__send').text()).toBe('보내기')
   })
