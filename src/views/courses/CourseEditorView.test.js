@@ -9,6 +9,7 @@ vi.mock('@/api/courses', () => ({
   createCourse: vi.fn(),
   updateCourse: vi.fn(),
   getCourse: vi.fn(),
+  findVideoPlaces: vi.fn(),
 }))
 vi.mock('@/api/tourSpots', async (importOriginal) => {
   const actual = await importOriginal()
@@ -21,7 +22,8 @@ vi.mock('@/components/courses/courseModel', async (importOriginal) => {
 })
 
 const { ApiError } = await import('@/api/http')
-const { searchTmapPlaces, getRoute, optimizeCourse, createCourse, updateCourse, getCourse } = await import('@/api/courses')
+const { searchTmapPlaces, getRoute, optimizeCourse, createCourse, updateCourse, getCourse, findVideoPlaces } =
+  await import('@/api/courses')
 const { getTourSpot } = await import('@/api/tourSpots')
 const { default: CourseEditorView } = await import('./CourseEditorView.vue')
 
@@ -116,7 +118,8 @@ const button = (w, text) => w.findAll('button').find((b) => b.text() === text)
 const statusText = (w) => w.findAll('[role="status"]').map((s) => s.text()).join(' | ')
 
 beforeEach(() => {
-  for (const fn of [searchTmapPlaces, getRoute, optimizeCourse, createCourse, updateCourse, getCourse, getTourSpot]) {
+  const mocks = [searchTmapPlaces, getRoute, optimizeCourse, createCourse, updateCourse, getCourse, getTourSpot, findVideoPlaces]
+  for (const fn of mocks) {
     vi.mocked(fn).mockReset()
   }
 })
@@ -477,6 +480,111 @@ describe('CourseEditorView 만들기', () => {
     await router.push('/courses')
     expect(confirm).not.toHaveBeenCalled()
     expect(router.currentRoute.value.fullPath).toBe('/courses')
+  })
+})
+
+describe('CourseEditorView 유튜브 영상으로 만들기', () => {
+  const LINK = 'https://youtu.be/Rs6KqKhL_7k'
+  const seen = (name, found, seconds = 65) => ({ name, region: '강원 영월군', seconds, place: found })
+  const panel = () => wrapper.find('section.video')
+  const press = (text) => panel().findAll('button').find((b) => b.text().includes(text))
+  const nameInput = () => wrapper.find('input[placeholder^="예: 부암동"]')
+
+  async function findPlaces(places, title = '영월 여행') {
+    findVideoPlaces.mockResolvedValue({ videoId: 'Rs6KqKhL_7k', title, places })
+    await panel().find('input[type="url"]').setValue(LINK)
+    await panel().find('form').trigger('submit')
+    await flushPromises()
+  }
+
+  it('뽑은 장소로 버튼 한 번에 코스를 저장하고 상세로 간다', async () => {
+    const { router } = await mountAt('/courses/new')
+    await findPlaces([seen('A', A), seen('지도에 없는 곳', null), seen('B', B), seen('C', C), seen('도착', ARR)])
+    expect(findVideoPlaces.mock.calls[0][0]).toBe(LINK)
+    expect(panel().text()).toContain('장소 5곳을 찾았어요. 이 중 1곳은 지도에서 찾지 못했어요.')
+    expect(panel().findAll('.place__role').map((r) => r.text())).toEqual(['출발지', '경유지 1', '경유지 2', '도착지'])
+
+    // 잘못 뽑힌 곳을 뺀다
+    await panel().findAll('input[type="checkbox"]')[3].setValue(false)
+    getRoute.mockResolvedValue(routeFor(1))
+    createCourse.mockResolvedValue({ courseId: '77' })
+    await press('3곳으로 코스 등록').trigger('click')
+    await flushPromises()
+
+    expect(getRoute).toHaveBeenCalledTimes(1)
+    const body = createCourse.mock.calls[0][0]
+    expect(body.title).toBe('영월 여행')
+    expect([body.departure.name, body.stops.map((s) => s.placeName), body.arrival.name]).toEqual([
+      A.placeName,
+      [B.placeName],
+      ARR.placeName,
+    ])
+    expect(router.currentRoute.value.path).toBe('/courses/77')
+  })
+
+  it('경로를 계산하지 못하면 저장하지 않고 이유를 알리며, 채운 장소는 남긴다', async () => {
+    await mountAt('/courses/new')
+    await findPlaces([seen('A', A), seen('B', B)])
+    getRoute.mockRejectedValue(new ApiError(404, 'ROUTE_NOT_FOUND', 'x'))
+    await press('2곳으로 코스 등록').trigger('click')
+    await flushPromises()
+    expect(createCourse).not.toHaveBeenCalled()
+    expect(panel().find('[role="alert"]').text()).toContain('경로를 찾을 수 없어요')
+    expect(nameInput().element.value).toBe('영월 여행')
+
+    // 다시 누르면 다시 계산한다
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    getRoute.mockResolvedValue(routeFor(0))
+    createCourse.mockResolvedValue({ courseId: '78' })
+    await press('2곳으로 코스 등록').trigger('click')
+    await flushPromises()
+    expect(createCourse).toHaveBeenCalledTimes(1)
+  })
+
+  it('이미 고른 장소가 있으면 바꾸기 전에 묻고, 직접 쓴 이름은 그대로 둔다', async () => {
+    await mountAt('/courses/new')
+    await nameInput().setValue('내가 쓴 이름')
+    await findPlaces([seen('A', A), seen('B', B)])
+    await press('경유지에만 넣기').trigger('click')
+    await flushPromises()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await press('2곳으로 코스 등록').trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(createCourse).not.toHaveBeenCalled()
+
+    confirm.mockReturnValue(true)
+    getRoute.mockResolvedValue(routeFor(0))
+    createCourse.mockResolvedValue({ courseId: '79' })
+    await press('2곳으로 코스 등록').trigger('click')
+    await flushPromises()
+    expect(createCourse.mock.calls[0][0].title).toBe('내가 쓴 이름')
+  })
+
+  it('한 곳만 남으면 등록할 수 없고, 지도에 없는 곳은 장소 찾기로 넘긴다', async () => {
+    await mountAt('/courses/new')
+    await findPlaces([seen('A', A), seen('꽃차죽', null)])
+    expect(press('코스 등록').element.disabled).toBe(true)
+    expect(panel().text()).toContain('2곳 이상 골라 주세요')
+    searchTmapPlaces.mockResolvedValue({ content: [], page: 1, totalPages: 0, totalElements: 0 })
+    await press('직접 찾기').trigger('click')
+    await flushPromises()
+    expect(searchTmapPlaces.mock.calls[0][0]).toEqual({ keyword: '꽃차죽', page: 1 })
+  })
+
+  it('유튜브 링크가 아니면 보내지 않고, 볼 수 없는 영상과 빈 결과를 알린다', async () => {
+    await mountAt('/courses/new')
+    await panel().find('input[type="url"]').setValue('https://example.com')
+    await panel().find('form').trigger('submit')
+    expect(findVideoPlaces).not.toHaveBeenCalled()
+    expect(panel().find('[role="alert"]').text()).toContain('유튜브 영상 링크를 넣어 주세요')
+
+    await findPlaces([])
+    expect(panel().text()).toContain('국내 장소를 찾지 못했어요')
+    findVideoPlaces.mockRejectedValue(new ApiError(404, 'VIDEO_NOT_AVAILABLE', 'x'))
+    await panel().find('form').trigger('submit')
+    await flushPromises()
+    expect(panel().find('[role="alert"]').text()).toContain('볼 수 없는 영상이에요')
   })
 })
 

@@ -131,9 +131,16 @@ function focus() {
   input.value?.focus()
 }
 
+/** 밖에서 받은 이름으로 바로 찾는다. */
+function searchFor(word) {
+  keyword.value = word
+  focus()
+  search()
+}
+
 onBeforeUnmount(abortPending)
 
-defineExpose({ focus })
+defineExpose({ focus, searchFor })
 </script>
 
 <template>

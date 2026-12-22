@@ -2,6 +2,8 @@ import { http } from './http'
 
 // TMAP 경로 조회는 최대 20초 걸릴 수 있다.
 const ROUTE_TIMEOUT = 30000
+// 영상 분석은 긴 영상이면 2분 넘게 걸릴 수 있다.
+const VIDEO_TIMEOUT = 200000
 
 /**
  * @typedef {{name?: string, lat: number, lng: number}} Point
@@ -54,6 +56,17 @@ export function optimizeCourse(body, { signal } = {}) {
  */
 export function getRoute(body, { signal } = {}) {
   return http.post('/courses/route', body, { signal, timeout: ROUTE_TIMEOUT })
+}
+
+/**
+ * 유튜브 영상에 나온 장소 찾기(회원, 하루 10번). 같은 영상은 서버가 결과를 기억한다.
+ * @param {string} videoUrl
+ * @param {{signal?: AbortSignal}} [options]
+ * @returns {Promise<{videoId: string, title: string, places: Array<{name: string, region: string, seconds: number|null, place: StopReq|null}>}>}
+ *   places는 영상에 나온 순서. place는 TMAP에서 찾은 장소이고, 찾지 못했으면 null
+ */
+export function findVideoPlaces(videoUrl, { signal } = {}) {
+  return http.post('/courses/video-places', { videoUrl }, { signal, timeout: VIDEO_TIMEOUT })
 }
 
 /**
