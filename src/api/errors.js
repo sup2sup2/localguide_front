@@ -44,6 +44,8 @@ export const ERROR_MESSAGES = {
   PAYMENT_IN_PROGRESS: '결제 결과를 확인하고 있어요. 새로 결제하지 말고 잠시 뒤 다시 확인해 주세요.',
   PAYMENT_REJECTED: '결제가 승인되지 않았어요. 카드 상태를 확인하거나 다른 카드로 결제해 주세요.',
   CHAT_ROOM_READ_ONLY: '읽기 전용 대화방이라 메시지를 보낼 수 없어요.',
+  CHAT_PARTNER_LEFT:
+    '상대가 대화방을 나가 메시지를 보낼 수 없어요. 문의한 회원이 투어 화면에서 "가이드에게 문의하기"를 다시 누르면 이어서 대화할 수 있어요.',
   ADMIN_ACCOUNT_PROTECTED: '관리자 계정은 강제 탈퇴할 수 없어요.',
   TOUR_SYNC_UNAVAILABLE:
     '지금은 동기화를 실행할 수 없어요. 이미 실행 중이면 끝난 뒤에 다시 하고, 아니면 서버의 API 키와 최초 적재 여부를 확인해 주세요.',

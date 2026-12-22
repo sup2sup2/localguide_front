@@ -31,8 +31,8 @@ export function getRooms() {
 }
 
 /**
- * 1:1 방 열기(있으면 재사용).
- * @param {{targetUserId: string|number, recruitId?: string|number}} body
+ * 1:1 방 열기(있으면 재사용). 모집 글의 가이드에게만 열 수 있다.
+ * @param {{targetUserId: string|number, recruitId: string|number}} body
  * @returns {Promise<Room>}
  */
 export function openDirectRoom(body) {
