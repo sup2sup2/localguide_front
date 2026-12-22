@@ -213,6 +213,37 @@ describe('레이아웃', () => {
   })
 })
 
+describe('주 메뉴와 계정 메뉴', () => {
+  it.each(['/coursesabc', '/chatty', '/guidesx', '/postsz', '/courses/1/x'])('없는 주소(%s)에서는 현재 메뉴를 표시하지 않는다', async (path) => {
+    loggedOut()
+    const wrapper = await mountAt(path)
+    expect(wrapper.find('nav a[aria-current="page"]').exists()).toBe(false)
+    expect(wrapper.find('nav .is-current').exists()).toBe(false)
+  })
+
+  it.each([
+    ['/places/12', '둘러보기'],
+    ['/explore', '둘러보기'],
+  ])('있는 주소(%s)에서는 해당 메뉴(%s)를 표시한다', async (path, label) => {
+    loggedOut()
+    const wrapper = await mountAt(path)
+    expect(wrapper.find('nav a[aria-current="page"]').text()).toBe(label)
+  })
+
+  it('/me에서 계정 메뉴의 마이페이지를 누르면 메뉴를 닫고 메뉴 버튼으로 포커스를 돌려준다', async () => {
+    vi.mocked(refreshAccessToken).mockImplementation(async () => setAccessToken('tok'))
+    vi.mocked(getMe).mockResolvedValue({ userId: '7', nickname: '마실', provider: 'KAKAO' })
+    const wrapper = await mountAt('/me')
+    const button = wrapper.find('.user-menu__button')
+    await button.trigger('click')
+    expect(button.attributes('aria-expanded')).toBe('true')
+    await wrapper.find('#user-menu-list a').trigger('click')
+    await flushPromises()
+    expect(button.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(button.element)
+  })
+})
+
 describe('로그인 링크의 redirect', () => {
   it('login=success 쿼리는 빼고 나머지 쿼리는 유지한다', async () => {
     loggedOut()

@@ -84,9 +84,19 @@ function onNativeClose() {
   emit('update:open', false)
 }
 
-// 바깥(배경) 클릭으로 닫기
+// 바깥(배경) 클릭으로 닫기. 누른 곳과 뗀 곳이 다르면 click의 대상이 dialog가 되므로
+// (예: 안의 글자를 끌어 고르다 밖에서 뗌) 둘 다 배경일 때만 닫는다.
+let pressedOutside = false
+let releasedOutside = false
+function onMouseDown(e) {
+  pressedOutside = e.target === dialog.value
+  releasedOutside = false
+}
+function onMouseUp(e) {
+  releasedOutside = e.target === dialog.value
+}
 function onBackdropClick(e) {
-  if (e.target === dialog.value) cancel()
+  if (e.target === dialog.value && pressedOutside && releasedOutside) cancel()
 }
 
 watch(
@@ -111,6 +121,8 @@ onBeforeUnmount(() => {
     :aria-describedby="message || $slots.default ? descId : undefined"
     @cancel="onNativeCancel"
     @close="onNativeClose"
+    @mousedown="onMouseDown"
+    @mouseup="onMouseUp"
     @click="onBackdropClick"
   >
     <div class="confirm-dialog__body">

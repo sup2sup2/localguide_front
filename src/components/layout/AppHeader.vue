@@ -30,7 +30,8 @@ const navItems = [
 ]
 
 function isCurrent(item) {
-  return item.match(route.path)
+  // 없는 주소(/coursesabc, /courses/1/x 등)에서는 어느 메뉴도 현재 화면이 아니다
+  return route.name !== 'not-found' && item.match(route.path)
 }
 
 // 닉네임 메뉴 (disclosure 패턴: 버튼의 aria-expanded + aria-controls, 목록은 일반 링크·버튼)
@@ -154,7 +155,10 @@ const loginTo = computed(() => {
           </button>
           <ul v-show="menuOpen" id="user-menu-list" class="user-menu__list">
             <li>
-              <RouterLink ref="menuFirst" to="/me" class="user-menu__item">마이페이지</RouterLink>
+              <!-- 이미 /me면 주소가 바뀌지 않으므로 누를 때도 닫는다 -->
+              <RouterLink ref="menuFirst" to="/me" class="user-menu__item" @click="closeMenu({ focusButton: true })">
+                마이페이지
+              </RouterLink>
             </li>
             <li>
               <button type="button" class="user-menu__item" @click="onLogout">로그아웃</button>
@@ -352,6 +356,18 @@ const loginTo = computed(() => {
     overflow-x: auto;
     flex-wrap: nowrap;
     white-space: nowrap;
+  }
+}
+
+/* 아주 좁은 화면(320 안팎): 채팅 배지("99+"까지)가 붙어도 한 줄에 들어가게 사이를 줄인다 */
+@media (max-width: 350px) {
+  .app-header__nav {
+    gap: 0 10px;
+    justify-content: space-between;
+  }
+
+  .app-header__badge {
+    padding: 0 5px;
   }
 }
 </style>
