@@ -7,6 +7,8 @@ vi.mock('@/api/http', async (importOriginal) => ({ ...(await importOriginal()), 
 vi.mock('@/api/users', () => ({ getMe: vi.fn() }))
 vi.mock('@/api/auth', () => ({ logout: vi.fn(async () => null), oauthLoginUrl: (p) => p }))
 vi.mock('@/api/chat', () => ({ openDirectRoom: vi.fn() }))
+vi.mock('@/api/payments', () => ({ createPaymentOrder: vi.fn() }))
+vi.mock('@/components/payments/tossWindow', () => ({ openPaymentWindow: vi.fn(), closePaymentWindow: vi.fn() }))
 vi.mock('@/api/guideRecruits', () => ({
   getGuideRecruit: vi.fn(),
   closeGuideRecruit: vi.fn(),
@@ -22,6 +24,8 @@ const { ApiError, refreshAccessToken } = await import('@/api/http')
 const { getMe } = await import('@/api/users')
 const { openDirectRoom } = await import('@/api/chat')
 const api = await import('@/api/guideRecruits')
+const { createPaymentOrder } = await import('@/api/payments')
+const { openPaymentWindow, closePaymentWindow } = await import('@/components/payments/tossWindow')
 const { setAccessToken } = await import('@/api/token')
 const { useAuthStore } = await import('@/stores/auth')
 const { useChatStore } = await import('@/stores/chat')
@@ -70,7 +74,7 @@ async function mountView(over = {}, { loggedIn = true } = {}) {
   }
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: ['/login', '/guides', '/guides/:recruitId/edit', '/chat', '/chat/:roomId', '/courses/:courseId']
+    routes: ['/login', '/guides', '/guides/:recruitId/edit', '/chat', '/chat/:roomId', '/courses/:courseId', '/me/payments']
       .map((path) => ({ path, component: Blank }))
       .concat({ path: '/guides/:recruitId', component: GuideDetailView, props: true }),
   })
@@ -91,7 +95,7 @@ async function click(w, text) {
 
 beforeEach(() => {
   for (const fn of Object.values(api)) vi.mocked(fn).mockReset()
-  vi.mocked(openDirectRoom).mockReset()
+  for (const fn of [openDirectRoom, createPaymentOrder, openPaymentWindow, closePaymentWindow]) vi.mocked(fn).mockReset()
   vi.mocked(api.getGuideApplications).mockResolvedValue([])
 })
 
@@ -210,6 +214,97 @@ describe('참여 신청', () => {
     expect(openDirectRoom).toHaveBeenCalledWith({ targetUserId: '20', recruitId: '3' })
     expect(router.currentRoute.value.path).toBe('/chat/77')
     expect(useChatStore().roomById('77')).toBeTruthy()
+  })
+})
+
+describe('참가비', () => {
+  const ORDER = { orderId: 'masil-1', orderName: '성곽길 산책', amount: 10000, clientKey: 'test_ck_x' }
+  const approved = (over) => ({ myApplication: application({ status: 'APPROVED', ...over }) })
+  const PAY = '참가비 10,000원 결제하기'
+
+  it('승인되면 주문을 만들어 결제창을 연다. 창이 떠 있는 동안에는 다시 누를 수 없다', async () => {
+    vi.mocked(createPaymentOrder).mockResolvedValue(ORDER)
+    let finish
+    vi.mocked(openPaymentWindow).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const { w } = await mountView(approved())
+    await click(w, PAY)
+    expect(createPaymentOrder).toHaveBeenCalledWith('1')
+    expect(openPaymentWindow).toHaveBeenCalledWith(ORDER, '3')
+    expect(button(w, PAY).attributes('disabled')).toBeDefined()
+    finish(false)
+    await flushPromises()
+    expect(w.find('.fee').text()).toContain('결제를 취소했어요')
+    expect(button(w, PAY).attributes('disabled')).toBeUndefined()
+  })
+
+  it('승인 전이거나 무료면 결제 버튼이 없다', async () => {
+    const { w } = await mountView({ myApplication: application() })
+    expect(w.find('.fee').exists()).toBe(false)
+    w.unmount()
+    const free = await mountView({ ...approved(), feeAmount: 0 })
+    expect(free.w.find('.fee').exists()).toBe(false)
+  })
+
+  it('이미 결제했다는 응답이면 다시 읽어 결제한 상태를 보인다', async () => {
+    vi.mocked(createPaymentOrder).mockRejectedValue(new ApiError(409, 'ALREADY_PAID', 'x'))
+    const { w } = await mountView(approved())
+    vi.mocked(api.getGuideRecruit).mockResolvedValue({ ...RECRUIT, ...approved({ paymentStatus: 'PAID' }) })
+    await click(w, PAY)
+    expect(openPaymentWindow).not.toHaveBeenCalled()
+    expect(button(w, PAY)).toBeUndefined()
+    expect(w.find('.fee').text()).toContain('참가비 10,000원을 결제했어요')
+    expect(w.find('.fee a[href="/me/payments"]').exists()).toBe(true)
+  })
+
+  it('결과를 확인하는 중이면 결제 버튼 대신 다시 확인을 보인다', async () => {
+    const { w } = await mountView(approved({ paymentStatus: 'CONFIRMING' }))
+    expect(button(w, PAY)).toBeUndefined()
+    vi.mocked(api.getGuideRecruit).mockResolvedValue({ ...RECRUIT, ...approved({ paymentStatus: 'PAID' }) })
+    await click(w, '결제 상태 다시 확인')
+    expect(w.find('.fee').text()).toContain('결제했어요')
+  })
+
+  it('신청을 취소하면 환불 상태와 함께 다시 신청할 수 있다', async () => {
+    const { w } = await mountView({ myApplication: application({ status: 'CANCELED', paymentStatus: 'REFUNDING' }) })
+    expect(w.find('.fee').text()).toContain('환불하고 있어요')
+    expect(w.find('.apply__form').exists()).toBe(true)
+  })
+
+  it('화면을 떠나면 결제창을 닫고, 그 뒤에 온 주문으로는 열지 않는다', async () => {
+    let order
+    vi.mocked(createPaymentOrder).mockReturnValue(new Promise((resolve) => (order = resolve)))
+    const { w, router } = await mountView(approved())
+    await click(w, PAY)
+    await router.push('/guides')
+    await flushPromises()
+    expect(closePaymentWindow).toHaveBeenCalled()
+    order(ORDER)
+    await flushPromises()
+    expect(openPaymentWindow).not.toHaveBeenCalled()
+  })
+
+  it('뒤로 가기로 되살아난 화면은 버튼을 풀고 다시 읽는다', async () => {
+    vi.mocked(createPaymentOrder).mockResolvedValue(ORDER)
+    vi.mocked(openPaymentWindow).mockReturnValue(new Promise(() => {}))
+    const { w } = await mountView(approved())
+    await click(w, PAY)
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    await flushPromises()
+    expect(button(w, PAY).attributes('disabled')).toBeUndefined()
+    expect(api.getGuideRecruit).toHaveBeenCalledTimes(2)
+  })
+
+  it('가이드는 승인한 신청자가 결제했는지 본다', async () => {
+    vi.mocked(api.getGuideApplications).mockResolvedValue([
+      application({ status: 'APPROVED', paymentStatus: 'PAID' }),
+      application({ applicationId: '2', status: 'APPROVED' }),
+      application({ applicationId: '3' }),
+    ])
+    const { w } = await mountView({ editable: true, guideId: '9' })
+    const heads = w.findAll('.applicant__head').map((h) => h.text())
+    expect(heads[0]).toContain('결제 완료')
+    expect(heads[1]).toContain('결제 전')
+    expect(heads[2]).not.toContain('결제')
   })
 })
 

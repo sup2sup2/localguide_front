@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 // 각 뷰 파일 경로가 기능 브랜치의 소유 범위다.
-// contents: views/contents, posts: views/posts, auth: views/auth, mypage: views/mypage, courses: views/courses, guides: views/guides, chat: views/chat
+// contents: views/contents, posts: views/posts, auth: views/auth, mypage: views/mypage, courses: views/courses, guides: views/guides, payments: views/payments, chat: views/chat
 const routes = [
   {
     path: '/',
@@ -124,6 +124,26 @@ const routes = [
     component: () => import('@/views/guides/GuideEditorView.vue'),
     props: true,
     meta: { title: '투어 고치기', requiresAuth: true },
+  },
+  {
+    // 토스 결제창이 돌려보내는 주소(components/payments/tossWindow.js)
+    path: '/guides/:recruitId/payment/:result(success|fail)',
+    name: 'payment-result',
+    component: () => import('@/views/payments/PaymentResultView.vue'),
+    props: true,
+    meta: { title: '참가비 결제', requiresAuth: true },
+  },
+  {
+    path: '/me/payments',
+    name: 'payments',
+    component: () => import('@/views/payments/PaymentHistoryView.vue'),
+    meta: { title: '결제 내역', requiresAuth: true },
+  },
+  {
+    path: '/me/settlements',
+    name: 'settlements',
+    component: () => import('@/views/payments/SettlementView.vue'),
+    meta: { title: '정산 내역', requiresAuth: true },
   },
   {
     path: '/chat',

@@ -8,6 +8,8 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import { useLoader } from '@/components/mypage/useLoader'
+import FeeTag from '@/components/payments/FeeTag.vue'
+import { feeStatus } from '@/components/payments/paymentModel'
 import { APPLICATION_STATUS, isActive, isFull } from './guideModel'
 
 const props = defineProps({
@@ -92,6 +94,7 @@ onMounted(loader.load)
           <p class="applicant__head">
             <strong>{{ a.nickname }}</strong>
             <span :class="['applicant__status', `is-${a.status.toLowerCase()}`]">{{ APPLICATION_STATUS[a.status] }}</span>
+            <FeeTag v-if="feeStatus(recruit, a)" :status="feeStatus(recruit, a)" />
           </p>
           <p v-if="a.message" class="applicant__message">{{ a.message }}</p>
           <p class="applicant__date">{{ formatDateTime(a.createdAt) }} 신청</p>
