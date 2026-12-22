@@ -47,6 +47,15 @@ const GUIDE = {
   headline: '조선의 법궁을 걸어요',
   highlights: [{ title: '근정전', description: '넓은 마당을 둘러봐요' }],
   recommendedFor: ['궁궐 산책을 좋아하는 분'],
+  taste: {
+    level: 'GOOD',
+    placeCount: 6,
+    saved: false,
+    feature: '역사',
+    shared: { name: '역사', count: 4 },
+    usual: { name: '역사', count: 4 },
+    region: null,
+  },
 }
 const mainTitles = (w) => w.findAll('.place__main h2').map((h) => h.text())
 const summarizeButton = (w) => w.findAll('button').find((b) => b.text() === 'AI로 한눈에 보기')
@@ -138,7 +147,7 @@ describe('PlaceDetailView', () => {
     expect(getTourSpotGuide).not.toHaveBeenCalled()
   })
 
-  it('회원: 요약을 누르면 근처 장소를 바로 펼치고, 정리가 끝나면 AI 소개를 채운다', async () => {
+  it('회원: 요약을 누르면 답이 올 때까지 보던 화면을 두고, 답이 오면 위에서부터 펼친다', async () => {
     login()
     vi.mocked(getTourSpot).mockResolvedValue({ ...SPOT, photos: [...SPOT.photos, 'https://t.kr/b.jpg'] })
     let answer
@@ -148,17 +157,20 @@ describe('PlaceDetailView', () => {
     await summarizeButton(w).trigger('click')
 
     expect(getTourSpotGuide).toHaveBeenCalledWith('7')
-    expect(summarizeButton(w)).toBeUndefined()
+    expect(summarizeButton(w).attributes('aria-busy')).toBe('true')
     expect(document.activeElement).toBe(w.find('h1').element)
-    // 보고 있던 사진은 그대로 둔다
-    expect(w.find('.photo__img').attributes('src')).toBe('https://t.kr/b.jpg')
-    expect(mainTitles(w)).toEqual(['이용 정보', '소개', '근처에 함께 갈 곳'])
-    expect(w.findAll('.usage__row dt').map((dt) => dt.text())).toContain('쉬는 날')
+    expect(mainTitles(w)).toEqual(['소개', '이용 정보'])
+    expect(w.findAll('.intro__text p')).toHaveLength(3)
     expect(w.text()).toContain('AI가 정리하는 중이에요')
 
     answer(GUIDE)
     await flushPromises()
+    expect(w.find('article').classes()).toContain('place--reveal')
+    expect(summarizeButton(w)).toBeUndefined()
+    // 보고 있던 사진은 그대로 둔다
+    expect(w.find('.photo__img').attributes('src')).toBe('https://t.kr/b.jpg')
     expect(w.find('.place__headline').text()).toBe('조선의 법궁을 걸어요')
+    expect(w.find('.taste').text()).toContain('4곳이 이곳처럼 역사 쪽이에요')
     expect(mainTitles(w)).toEqual(['이용 정보', '즐길 거리', '근처에 함께 갈 곳', '이런 분께 추천해요'])
     expect(w.find('.recommend__people').text()).toBe('궁궐 산책을 좋아하는 분')
     expect(w.text()).toContain('AI가 정리했어요')
@@ -175,6 +187,8 @@ describe('PlaceDetailView', () => {
     await flushPromises()
     expect(w.find('[role="alert"]').text()).toContain('AI 소개를 지금 볼 수 없어요')
     expect(w.findAll('.intro__text p')).toHaveLength(3)
+    expect(mainTitles(w)).toEqual(['이용 정보', '소개', '근처에 함께 갈 곳'])
+    expect(w.find('.taste').exists()).toBe(false)
 
     await w.find('[role="alert"] button').trigger('click')
     await flushPromises()
@@ -211,6 +225,8 @@ describe('PlaceDetailView', () => {
 
     const again = await mountAt('/places/7')
     expect(again.w.find('.place__headline').exists()).toBe(true)
+    // 누르지 않고 다시 들어온 것이므로 펼치는 움직임은 없다
+    expect(again.w.find('article').classes()).not.toContain('place--reveal')
     wrapper.unmount()
 
     useAuthStore().user = { userId: '2', nickname: '다른회원' }

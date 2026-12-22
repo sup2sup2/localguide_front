@@ -54,6 +54,18 @@ export function getTourSpot(spotId) {
  * @property {string} headline
  * @property {{title: string, description: string}[]} highlights 즐길 거리, 1개 이상
  * @property {string[]} recommendedFor 추천 대상, 1개 이상
+ * @property {SpotTaste|null} taste 내 취향에 맞는지. 서버가 계산하지 못했으면 null
+ */
+
+/**
+ * @typedef {Object} SpotTaste 저장한 코스와 좋아요를 누른 현지인 노트로 계산한 추천도. 회원마다 다르다
+ * @property {'GOOD'|'SIMILAR'|'DIFFERENT'|'UNKNOWN'} level UNKNOWN은 판단할 수 없음
+ * @property {number} placeCount 계산에 쓴 장소 수
+ * @property {boolean} saved 이미 코스에 담거나 좋아한 곳인지
+ * @property {string|null} feature 이 장소의 대표 특징("바다", "역사", "맛집" 등)
+ * @property {{name: string, count: number}|null} shared 이 장소와 겹치는 특징
+ * @property {{name: string, count: number}|null} usual 가장 많이 고른 특징
+ * @property {{name: string, count: number}|null} region 같은 시/도에서 고른 장소
  */
 
 /**
