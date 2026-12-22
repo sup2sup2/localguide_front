@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { getTourSyncLogs } from '@/api/admin'
 import { useAdminStore } from '@/stores/admin'
+import { toLocalIsoString } from '@/utils/format'
 import AdminListState from '@/components/admin/AdminListState.vue'
 import AdminNotice from '@/components/admin/AdminNotice.vue'
 import {
@@ -20,12 +21,37 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 
 const admin = useAdminStore()
 const heading = ref(null)
-const list = usePagedQuery({ parse: (query) => ({ page: parsePage(query.page) }), fetch: getTourSyncLogs })
-const { items } = list
+const list = usePagedQuery({
+  parse: (query) => ({ page: parsePage(query.page) }),
+  // 받은 시각을 응답에 붙여 둔다. 이전 쪽의 보관된 목록이 다시 보일 때도 그 목록의 시각이 나온다
+  fetch: async (state) => {
+    const page = await getTourSyncLogs(state)
+    return { ...page, loadedAt: toLocalIsoString(new Date()).slice(11) } // HH:mm:ss
+  },
+})
+const { items, result } = list
 const notice = computed(() => syncNotice(admin.syncOutcome))
 const confirmOpen = ref(false)
 
 const statusBox = ref(null)
+
+/** 새로고침 버튼으로 불러오는 중인지. 쪽 이동이나 동기화 뒤의 자동 갱신은 빼고 버튼에만 보인다 */
+const refreshing = ref(false)
+/** 지금 보이는 이력을 불러온 시각 */
+const refreshedAt = ref('')
+watch(result, (page) => {
+  if (page) refreshedAt.value = page.loadedAt
+})
+
+async function refresh(event) {
+  const target = event.currentTarget
+  refreshing.value = true
+  await list.reload()
+  refreshing.value = false
+  await nextTick()
+  // 불러오는 동안 버튼이 꺼져 잃은 포커스를 되돌린다
+  if (document.activeElement === document.body) target.focus()
+}
 
 async function run() {
   confirmOpen.value = false // 오래 걸리므로 창은 닫고 버튼에 진행 중을 보인다
@@ -49,11 +75,16 @@ watch(
   <section class="section" aria-labelledby="admin-sync-title">
     <div class="section__head">
       <h2 id="admin-sync-title" ref="heading" tabindex="-1">TourAPI 동기화</h2>
-      <div class="section__actions">
-        <BaseButton variant="secondary" size="sm" @click="list.reload">이력 새로고침</BaseButton>
-        <BaseButton size="sm" :loading="admin.syncRunning" @click="confirmOpen = true">
-          {{ admin.syncRunning ? '동기화하는 중' : '지금 동기화' }}
-        </BaseButton>
+      <div class="section__side">
+        <div class="section__refreshed" role="status">
+          <template v-if="refreshedAt">마지막 새로고침 {{ refreshedAt }}</template>
+        </div>
+        <div class="section__actions">
+          <BaseButton variant="secondary" size="sm" :loading="refreshing" @click="refresh">이력 새로고침</BaseButton>
+          <BaseButton size="sm" :loading="admin.syncRunning" @click="confirmOpen = true">
+            {{ admin.syncRunning ? '동기화하는 중' : '지금 동기화' }}
+          </BaseButton>
+        </div>
       </div>
     </div>
     <p class="muted">서버에 정해 둔 시각에 자동으로도 실행돼요.</p>
@@ -126,6 +157,15 @@ watch(
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.section__refreshed {
+  min-height: 1.5em; /* 시각이 나올 때 버튼이 밀리지 않게 */
+  margin-bottom: 6px;
+  font-size: var(--fs-sub);
+  line-height: 1.5;
+  text-align: right;
+  color: var(--c-muted);
 }
 
 .section__list {

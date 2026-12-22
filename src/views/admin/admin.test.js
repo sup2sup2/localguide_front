@@ -432,6 +432,52 @@ describe('TourAPI 동기화', () => {
     expect(document.activeElement.id).toBe('admin-sync-title')
   })
 
+  it('이력 새로고침은 진행 중을 보이고, 성공했을 때만 시각을 바꾼다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 15, 10, 5) })
+    try {
+      const w = await open('/admin/tour-sync')
+      const refreshed = () => w.find('.section__refreshed').text()
+      expect(refreshed()).toBe('마지막 새로고침 15:10:05')
+
+      let respond
+      api.getTourSyncLogs.mockReturnValueOnce(new Promise((r) => (respond = r)))
+      await button('이력 새로고침').trigger('click')
+      expect(button('이력 새로고침').attributes('disabled')).toBeDefined()
+      vi.setSystemTime(new Date(2026, 11, 22, 15, 12, 40))
+      respond(pageOf([]))
+      await flushPromises()
+      expect(button('이력 새로고침').attributes('disabled')).toBeUndefined()
+      expect(refreshed()).toBe('마지막 새로고침 15:12:40')
+
+      vi.setSystemTime(new Date(2026, 11, 22, 15, 20, 0))
+      api.getTourSyncLogs.mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+      await button('이력 새로고침').trigger('click')
+      await flushPromises()
+      expect(w.find('[role="alert"]').exists()).toBe(true)
+      expect(button('이력 새로고침').attributes('disabled')).toBeUndefined()
+      expect(refreshed()).toBe('마지막 새로고침 15:12:40')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('다른 쪽을 불러오다 돌아오면 보관된 이력의 시각을 그대로 보인다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 0, 5, 7) })
+    try {
+      const w = await open('/admin/tour-sync')
+      api.getTourSyncLogs.mockReturnValue(new Promise(() => {})) // 이후 요청은 응답이 없다
+      await router.push('/admin/tour-sync?page=2')
+      await flushPromises()
+      vi.setSystemTime(new Date(2026, 11, 22, 0, 30, 0))
+      await router.push('/admin/tour-sync')
+      await flushPromises()
+      expect(w.find('tbody tr').exists()).toBe(true)
+      expect(w.find('.section__refreshed').text()).toBe('마지막 새로고침 00:05:07')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('이력을 한국어로 보인다', async () => {
     const w = await open('/admin/tour-sync')
     const row = w.find('tbody tr').text()
