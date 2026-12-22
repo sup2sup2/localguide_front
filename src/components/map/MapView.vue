@@ -27,11 +27,15 @@ const DEFAULT_ZOOM = 11
 const DEFAULT_SINGLE_ZOOM = 16
 const MAX_FIT_ZOOM = 17
 const PIN_SIZE = 30
+/** 휠이 이만큼(ms) 멈췄다가 다시 구르면 새로 굴린 것으로 본다 */
+const WHEEL_GAP_MS = 300
 
 const el = ref(null)
 let map = null
 let layer = null
 let resizeObserver = null
+let lastWheelAt = -Infinity
+let wheelZooms = false
 
 const style = computed(() => ({
   height: typeof props.height === 'number' ? `${props.height}px` : props.height,
@@ -113,15 +117,29 @@ function fitView(markers = validMarkers(), line = validLine()) {
   }
 }
 
+/**
+ * 지도 위에서 굴리기 시작한 휠만 지도를 확대·축소한다.
+ * 페이지를 내리다가 지도가 커서 밑으로 들어온 경우에는 휠을 지도에 넘기지 않아 스크롤이 이어진다.
+ * 브라우저가 이미 페이지 스크롤에 쓴 휠은 취소할 수 없는(cancelable이 false) 이벤트로 온다.
+ */
+function onWheel(e) {
+  const onMap = !!el.value?.contains(e.target)
+  if (e.timeStamp - lastWheelAt > WHEEL_GAP_MS) wheelZooms = onMap && e.cancelable
+  lastWheelAt = e.timeStamp
+  if (onMap && !wheelZooms) e.stopPropagation()
+}
+
 onMounted(() => {
   map = L.map(el.value, {
-    scrollWheelZoom: false, // 페이지 스크롤을 방해하지 않는다
+    scrollWheelZoom: true, // 어떤 휠을 받을지는 onWheel에서 거른다
     zoomControl: true,
     attributionControl: true,
   })
   L.tileLayer(TILE_URL, { attribution: ATTRIBUTION, maxZoom: 19 }).addTo(map)
   layer = L.layerGroup().addTo(map)
   render()
+  // 지도(Leaflet)보다 먼저 받아야 거를 수 있다
+  window.addEventListener('wheel', onWheel, { capture: true, passive: true })
 
   // 부모 레이아웃이 바뀌어 크기가 달라지면 타일을 다시 맞춘다.
   // 숨겨진 자리(폭·높이 0)에서 마운트됐다가 보이게 되면 그때 다시 전체가 보이게 맞춘다(접힘, 탭 안 지도).
@@ -142,6 +160,7 @@ onMounted(() => {
 watch(() => [props.markers, props.polyline], render, { deep: true })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('wheel', onWheel, { capture: true })
   resizeObserver?.disconnect()
   resizeObserver = null
   map?.remove()

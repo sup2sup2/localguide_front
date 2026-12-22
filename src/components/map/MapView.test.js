@@ -58,12 +58,12 @@ afterEach(() => {
 })
 
 describe('MapView', () => {
-  it('OSM 타일과 출처 표기를 넣고, 휠 확대를 끈다', () => {
+  it('OSM 타일과 출처 표기를 넣는다', () => {
     const w = mountMap({ label: '관광지 위치 지도' })
     const el = w.find('[role="region"]')
     expect(el.attributes('aria-label')).toBe('관광지 위치 지도')
 
-    expect(fake.L.map).toHaveBeenCalledWith(el.element, expect.objectContaining({ scrollWheelZoom: false }))
+    expect(fake.L.map).toHaveBeenCalledWith(el.element, expect.objectContaining({ scrollWheelZoom: true }))
     const [url, opts] = fake.L.tileLayer.mock.calls[0]
     expect(url).toBe('https://tile.openstreetmap.org/{z}/{x}/{y}.png')
     expect(opts.attribution).toContain('OpenStreetMap')
@@ -161,6 +161,39 @@ describe('MapView', () => {
     } finally {
       globalThis.ResizeObserver = original
     }
+  })
+
+  it('지도 위에서 굴리기 시작한 휠만 지도에 넘기고, 페이지를 내리다 지나가는 휠은 넘기지 않는다', () => {
+    const w = mountMap()
+    // Leaflet이 휠을 받는 자리
+    const received = vi.fn()
+    w.element.addEventListener('wheel', received)
+    const wheel = (target, at, cancelable = true) => {
+      const e = new Event('wheel', { bubbles: true, cancelable })
+      Object.defineProperty(e, 'timeStamp', { value: at })
+      target.dispatchEvent(e)
+      return received.mock.calls.length
+    }
+    // 페이지에서 시작해 이어서 굴리는 동안 지도가 커서 밑으로 들어왔다
+    wheel(document.body, 1000)
+    expect(wheel(w.element, 1100)).toBe(0)
+    expect(wheel(w.element, 1350)).toBe(0)
+    // 브라우저가 이미 페이지를 내린 휠
+    expect(wheel(w.element, 2000, false)).toBe(0)
+    expect(wheel(w.element, 2100)).toBe(0)
+
+    // 멈췄다가 지도 위에서 다시 굴렸다
+    expect(wheel(w.element, 3000)).toBe(1)
+    expect(wheel(w.element, 3100)).toBe(2)
+
+    // 지도가 사라지면 더 거르지 않는다
+    const { element } = w
+    w.unmount()
+    wrapper = null
+    document.body.append(element)
+    wheel(document.body, 9000)
+    expect(wheel(element, 9100)).toBe(3)
+    element.remove()
   })
 
   it('언마운트하면 map.remove()를 부른다', () => {
