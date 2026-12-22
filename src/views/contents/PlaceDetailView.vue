@@ -1,6 +1,5 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { getTourSpot } from '@/api/tourSpots'
 import { contentTypeName } from '@/utils/contentTypes'
 import { extractFirstUrl, stripHtml } from '@/utils/text'
@@ -9,13 +8,15 @@ import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import MapView from '@/components/map/MapView.vue'
 import { isValidLatLng } from '@/components/map/geo'
+import { useBackToList } from '@/components/contents/backToList'
+import { phoneParts } from '@/components/contents/phone'
 import { useLoader } from '@/components/mypage/useLoader'
 
 const props = defineProps({
   spotId: { type: String, required: true },
 })
 
-const router = useRouter()
+const goBack = useBackToList('/explore')
 
 // 응답이 어느 장소의 것인지 함께 보관한다(주소의 spotId가 바뀌는 경우)
 const loader = useLoader(async () => {
@@ -71,15 +72,7 @@ const address = computed(() => {
 })
 
 const telText = computed(() => stripHtml(spot.value?.tel))
-// 첫 번호만 링크로 만든다. "(02)123-4567"처럼 괄호 안 지역번호도 살리고, 숫자와 맨 앞 +만 남긴다.
-// 쉼표·슬래시·물결 등으로 이어진 다음 번호, 번호 뒤 "(내선 2)" 같은 글은 포함하지 않는다.
-const telHref = computed(() => {
-  const m = /\+?\(?\d[\d\s().-]*\d/.exec(telText.value)
-  if (!m) return ''
-  const digits = m[0].replace(/\D/g, '')
-  if (digits.length < 3) return ''
-  return `tel:${m[0].startsWith('+') ? '+' : ''}${digits}`
-})
+const telParts = computed(() => phoneParts(telText.value))
 
 const homepageUrl = computed(() => extractFirstUrl(spot.value?.homepage))
 const homepageText = computed(() => {
@@ -98,11 +91,6 @@ const marker = computed(() => {
 const markers = computed(() => (marker.value ? [marker.value] : []))
 
 const courseLink = computed(() => ({ path: '/courses/new', query: { spotId: props.spotId } }))
-
-function goBack() {
-  if (typeof window !== 'undefined' && window.history.state?.back) router.back()
-  else router.push('/explore')
-}
 
 // 탭 제목을 장소 이름으로 맞춘다(라우터가 이동 때 넣는 기본 제목을 덮어쓴다)
 watch(
@@ -181,8 +169,10 @@ watch(
               <div v-if="telText" class="place__row">
                 <dt>전화</dt>
                 <dd>
-                  <a v-if="telHref" :href="telHref" class="place__link">{{ telText }}</a>
-                  <template v-else>{{ telText }}</template>
+                  <template v-for="(part, i) in telParts" :key="i">
+                    <a v-if="part.href" :href="part.href" class="place__link">{{ part.text }}</a>
+                    <template v-else>{{ part.text }}</template>
+                  </template>
                 </dd>
               </div>
               <div v-if="homepageUrl" class="place__row">

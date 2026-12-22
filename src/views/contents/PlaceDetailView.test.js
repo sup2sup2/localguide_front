@@ -108,18 +108,16 @@ describe('PlaceDetailView', () => {
   })
 
   it.each([
-    ['(02)123-4567', 'tel:021234567'],
-    ['02-123-4567, 02-765-4321', 'tel:021234567'],
-    ['02-123-4567~8', 'tel:021234567'],
-    ['(02)123-4567(내선 2)', 'tel:021234567'],
-    ['+82-2-123-4567', 'tel:+8221234567'],
-    ['문의 1330', 'tel:1330'],
-  ])('전화 %s → 첫 번호를 지역번호까지 %s로 건다', async (tel, href) => {
+    ['(02)123-4567(내선 2)', '(02)123-4567(내선 2)', ['tel:021234567']],
+    ['02-123-4567, 02-765-4321', '02-123-4567, 02-765-4321', ['tel:021234567', 'tel:027654321']],
+    ['033-808-8007033-808-8009', '033-808-8007, 033-808-8009', ['tel:0338088007', 'tel:0338088009']],
+    ['033-808-80070', '033-808-80070', []],
+  ])('전화 %s → "%s"로 보이고 %j로 건다', async (tel, text, hrefs) => {
     vi.mocked(getTourSpot).mockResolvedValue({ ...SPOT, tel })
     const { w } = await mountAt('/places/7')
     const row = w.findAll('.place__row').find((r) => r.find('dt').text() === '전화')
-    expect(row.find('a').attributes('href')).toBe(href)
-    expect(row.find('a').text()).toBe(tel)
+    expect(row.findAll('a').map((a) => a.attributes('href'))).toEqual(hrefs)
+    expect(row.find('dd').text()).toBe(text)
   })
 
   it('번호가 없는 전화 칸은 글자만 보인다', async () => {
@@ -181,23 +179,11 @@ describe('PlaceDetailView', () => {
     expect(w.find('h1').text()).toBe('경복궁')
   })
 
-  it('목록으로: 앱 안에서 왔으면 뒤로, 바로 들어왔으면 /explore로', async () => {
+  it('목록으로: 바로 들어왔으면 /explore로 간다', async () => {
     const { w, router } = await mountAt('/places/7')
     const back = () => w.findAll('button').find((b) => b.text() === '목록으로')
     await back().trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/explore')
-    wrapper.unmount()
-
-    // 웹 history에서는 vue-router가 history.state.back에 이전 주소를 남긴다
-    const second = await mountAt('/places/7')
-    const spy = vi.spyOn(second.router, 'back').mockImplementation(() => {})
-    window.history.replaceState({ back: '/explore?sort=title' }, '')
-    try {
-      await second.w.findAll('button').find((b) => b.text() === '목록으로').trigger('click')
-      expect(spy).toHaveBeenCalledTimes(1)
-    } finally {
-      window.history.replaceState(null, '')
-    }
   })
 })

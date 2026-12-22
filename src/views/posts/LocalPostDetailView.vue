@@ -14,6 +14,7 @@ import CourseStopList from '@/components/courses/CourseStopList.vue'
 import { buildMarkers, courseLegs, sortedStops, toPoint, totalText } from '@/components/courses/courseModel'
 import MapView from '@/components/map/MapView.vue'
 import { isValidLatLng, toLatLngs } from '@/components/map/geo'
+import { useBackToList } from '@/components/contents/backToList'
 import { useLoader } from '@/components/mypage/useLoader'
 import PostComments from '@/components/posts/PostComments.vue'
 import PostGallery from '@/components/posts/PostGallery.vue'
@@ -26,6 +27,7 @@ const props = defineProps({
 const router = useRouter()
 const auth = useAuthStore()
 const listTo = { path: '/explore', query: { source: 'LOCAL' } }
+const goBack = useBackToList(listTo)
 
 /** 보는 사람. 로그인 확인 전에는 null이고, 확인이 끝나면 회원 ID나 빈 문자열이다. */
 const viewer = computed(() => (auth.ready ? auth.user?.userId || '' : null))
@@ -107,11 +109,6 @@ async function onDelete() {
   } finally {
     deleting.value = false
   }
-}
-
-function goBack() {
-  if (window.history.state?.back) router.back()
-  else router.push(listTo)
 }
 
 // 탭 제목을 글 제목으로 맞춘다(라우터가 이동 때 넣는 기본 제목을 덮어쓴다)
