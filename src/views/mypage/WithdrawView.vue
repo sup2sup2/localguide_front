@@ -103,6 +103,9 @@ onMounted(() => {
         <p class="withdraw__note">
           내가 보낸 채팅 메시지는 지워지지 않고, 보낸 사람이 "탈퇴한 회원"으로 바뀌어 남아요.
         </p>
+        <p class="withdraw__note">
+          시작하지 않은 투어의 참가비는 환불돼요. 내가 낸 참가비도, 내가 연 투어에서 받은 참가비도 모두 돌려드려요.
+        </p>
       </section>
 
       <form class="withdraw__form" novalidate @submit.prevent="openDialog">

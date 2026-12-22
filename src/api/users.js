@@ -39,6 +39,19 @@ export function getMyCourses() {
   return http.get('/users/me/courses')
 }
 
+/** 내가 연 투어(최신순). @returns {Promise<import('./guideRecruits').RecruitItem[]>} */
+export function getMyRecruits() {
+  return http.get('/users/me/recruits')
+}
+
+/**
+ * 내 참여 신청(최신순). status는 신청 상태, recruitStatus는 투어 상태다.
+ * @returns {Promise<Array<{applicationId: string, recruitId: string, title: string, regionName: string, meetingAt: string, feeAmount: number, recruitStatus: import('./guideRecruits').RecruitStatus, status: 'PENDING'|'APPROVED'|'REJECTED'|'CANCELED', paymentStatus: import('./payments').PaymentStatus|null, createdAt: string}>>}
+ */
+export function getMyApplications() {
+  return http.get('/users/me/applications')
+}
+
 /** @returns {Promise<{userId: string, localPosts: number, refreshTokens: number}>} 탈퇴 시 지워질 항목 수 */
 export function getWithdrawalPreview() {
   return http.get('/users/me/withdrawal-preview')

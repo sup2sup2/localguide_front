@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { getMyCourses, getMyPosts } from '@/api/users'
+import { getMyApplications, getMyCourses, getMyPosts, getMyRecruits } from '@/api/users'
 import { getMyVerification } from '@/api/verification'
 import { useAuthStore } from '@/stores/auth'
 import { formatDate, formatDuration } from '@/utils/format'
@@ -10,9 +10,13 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import GuideStatusTag from '@/components/guides/GuideStatusTag.vue'
+import { APPLICATION_STATUS, formatMeeting } from '@/components/guides/guideModel'
 import NicknameEditor from '@/components/mypage/NicknameEditor.vue'
 import VerificationStatus from '@/components/mypage/VerificationStatus.vue'
 import { useLoader } from '@/components/mypage/useLoader'
+import FeeTag from '@/components/payments/FeeTag.vue'
+import { feeStatus } from '@/components/payments/paymentModel'
 
 const PROVIDER_LABELS = { KAKAO: '카카오', GOOGLE: 'Google' }
 
@@ -28,9 +32,20 @@ const providerLabel = computed(() => {
 const verification = useLoader(getMyVerification)
 const courses = useLoader(getMyCourses)
 const posts = useLoader(getMyPosts)
+const applications = useLoader(getMyApplications)
+const recruits = useLoader(getMyRecruits)
 
 const courseList = computed(() => (Array.isArray(courses.data.value) ? courses.data.value : []))
 const postList = computed(() => (Array.isArray(posts.data.value) ? posts.data.value : []))
+const recruitList = computed(() => (Array.isArray(recruits.data.value) ? recruits.data.value : []))
+const applicationList = computed(() =>
+  (Array.isArray(applications.data.value) ? applications.data.value : []).map((a) => ({
+    ...a,
+    // 가이드가 투어를 취소하면 신청 상태는 그대로이므로 투어 상태를 대신 보여 준다
+    label: a.recruitStatus === 'CANCELED' ? '취소된 투어' : APPLICATION_STATUS[a.status],
+    fee: feeStatus({ ...a, status: a.recruitStatus }, a),
+  })),
+)
 
 function courseMeta(c) {
   const parts = []
@@ -55,6 +70,8 @@ onMounted(() => {
   verification.load()
   courses.load()
   posts.load()
+  applications.load()
+  recruits.load()
 })
 </script>
 
@@ -158,7 +175,75 @@ onMounted(() => {
             <RouterLink :to="`/posts/${encodeURIComponent(p.postId)}`" class="post__title">{{ p.title }}</RouterLink>
             <span class="post__meta">
               <span>{{ formatDate(p.createdAt) }}에 씀</span>
-              <span v-if="p.hidden" class="post__hidden">숨김 처리됨</span>
+              <span v-if="p.hidden" class="post__chip">숨김 처리됨</span>
+            </span>
+          </li>
+        </ul>
+      </section>
+
+      <section
+        class="block"
+        aria-labelledby="applications-title"
+        :aria-busy="applications.loading.value ? 'true' : undefined"
+      >
+        <div class="block__head">
+          <h2 id="applications-title" class="block__title">신청한 투어</h2>
+          <RouterLink to="/me/payments" class="block__link">결제 내역</RouterLink>
+        </div>
+        <ErrorNotice
+          v-if="applications.error.value"
+          :error="applications.error.value"
+          retry
+          :retrying="applications.loading.value"
+          @retry="applications.load"
+        />
+        <LoadingBlock v-else-if="applications.loading.value" :lines="3" label="신청한 투어를 불러오는 중" />
+        <p v-else-if="!applicationList.length" class="block__empty">아직 신청한 투어가 없어요.</p>
+        <ul v-else class="posts">
+          <li v-for="a in applicationList" :key="a.applicationId" class="post">
+            <RouterLink :to="`/guides/${encodeURIComponent(a.recruitId)}`" class="post__title">{{ a.title }}</RouterLink>
+            <span class="post__meta">
+              <span>{{ formatMeeting(a.meetingAt) }}</span>
+              <span class="post__chip">{{ a.label }}</span>
+              <FeeTag v-if="a.fee" :status="a.fee" />
+              <BaseButton
+                v-if="a.fee === 'UNPAID'"
+                size="sm"
+                :to="`/guides/${encodeURIComponent(a.recruitId)}`"
+                :aria-label="`${a.title} 참가비 결제하러 가기`"
+              >
+                결제하러 가기
+              </BaseButton>
+            </span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="block" aria-labelledby="recruits-title" :aria-busy="recruits.loading.value ? 'true' : undefined">
+        <div class="block__head">
+          <h2 id="recruits-title" class="block__title">내가 연 투어</h2>
+          <span class="block__links">
+            <RouterLink to="/me/settlements" class="block__link">정산 내역</RouterLink>
+            <RouterLink to="/guides/new" class="block__link">투어 열기</RouterLink>
+          </span>
+        </div>
+        <ErrorNotice
+          v-if="recruits.error.value"
+          :error="recruits.error.value"
+          retry
+          :retrying="recruits.loading.value"
+          @retry="recruits.load"
+        />
+        <LoadingBlock v-else-if="recruits.loading.value" :lines="3" label="내가 연 투어를 불러오는 중" />
+        <p v-else-if="!recruitList.length" class="block__empty">아직 연 투어가 없어요.</p>
+        <ul v-else class="posts">
+          <li v-for="r in recruitList" :key="r.recruitId" class="post">
+            <RouterLink :to="`/guides/${encodeURIComponent(r.recruitId)}`" class="post__title">{{ r.title }}</RouterLink>
+            <span class="post__meta">
+              <span>{{ formatMeeting(r.meetingAt) }}</span>
+              <span>{{ r.maxParticipants }}명 중 {{ r.approvedCount }}명 확정</span>
+              <GuideStatusTag :status="r.status" />
+              <span v-if="r.hidden" class="post__chip">숨김 처리됨</span>
             </span>
           </li>
         </ul>
@@ -251,6 +336,12 @@ onMounted(() => {
   font-weight: 500;
 }
 
+.block__links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+
 .block__empty {
   padding: 24px 0;
   color: var(--c-muted);
@@ -307,6 +398,7 @@ onMounted(() => {
 .post {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 4px 16px;
   padding: 14px 0;
@@ -329,7 +421,7 @@ onMounted(() => {
   color: var(--c-muted);
 }
 
-.post__hidden {
+.post__chip {
   padding: 1px 8px;
   border-radius: 6px;
   background: var(--c-chip);

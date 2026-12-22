@@ -12,6 +12,8 @@ vi.mock('@/api/users', () => ({
   updateNickname: vi.fn(),
   getMyCourses: vi.fn(async () => []),
   getMyPosts: vi.fn(async () => []),
+  getMyApplications: vi.fn(async () => []),
+  getMyRecruits: vi.fn(async () => []),
 }))
 vi.mock('@/api/verification', () => ({ getMyVerification: vi.fn(async () => ({ verified: false })) }))
 vi.mock('@/api/auth', () => ({
