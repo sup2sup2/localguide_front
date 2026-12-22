@@ -166,6 +166,13 @@ describe('CourseDetailView', () => {
     expect(login.attributes('href')).toBe('/login?redirect=/courses/5')
   })
 
+  it('코스 번호가 아닌 주소(400)도 볼 수 없는 코스로 안내한다', async () => {
+    vi.mocked(getCourse).mockRejectedValue(new ApiError(400, 'INVALID_REQUEST', 'x'))
+    const { w } = await mountView()
+    expect(w.find('h1').text()).toBe('볼 수 없는 코스예요')
+    expect(w.findAll('a').some((a) => a.text() === '내 코스 목록')).toBe(true)
+  })
+
   it('로그인 상태의 404에는 로그인 링크 대신 내 코스 목록 링크를 보여 준다', async () => {
     vi.mocked(getCourse).mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'x'))
     const { w } = await mountView()

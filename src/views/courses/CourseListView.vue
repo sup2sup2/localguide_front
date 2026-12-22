@@ -59,8 +59,7 @@ onMounted(courses.load)
           <RouterLink :to="`/courses/${encodeURIComponent(c.courseId)}`" class="card">
             <strong class="card__title">{{ c.title }}</strong>
             <span class="card__route">
-              {{ c.departureName }}<span class="sr-only">에서</span>
-              <span aria-hidden="true">→</span>
+              {{ c.departureName }}<span class="sr-only">에서</span>{{ ' ' }}<span aria-hidden="true">→</span>
               {{ c.arrivalName }}<span class="sr-only">까지</span>
             </span>
             <span v-if="meta(c)" class="card__meta">{{ meta(c) }}</span>

@@ -26,7 +26,8 @@ const loading = ref(false)
 const error = ref(null)
 let seq = 0
 
-const notFound = computed(() => ['NOT_FOUND', 'FORBIDDEN'].includes(error.value?.code))
+// 400은 /courses/abc처럼 코스 번호가 아닌 주소다
+const notFound = computed(() => ['NOT_FOUND', 'FORBIDDEN'].includes(error.value?.code) || error.value?.status === 400)
 const loginTo = computed(() => ({ path: '/login', query: { redirect: `/courses/${encodeURIComponent(props.courseId)}` } }))
 
 const stops = computed(() => (course.value ? sortedStops(course.value) : []))

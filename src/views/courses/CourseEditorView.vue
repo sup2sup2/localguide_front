@@ -306,8 +306,12 @@ const saved = ref(false)
 const errors = computed(() => (submitted.value ? validateCourse({ title: title.value, ...inputs() }) : {}))
 const titleLength = computed(() => textLength(title.value.trim()))
 
+/** 출발지와 도착지는 골랐는데 출발 시각만 비어 경로를 계산하지 못하는지 */
+const needsTime = computed(() => !departureTime.value && hasCoords(departure.value) && hasCoords(arrival.value))
+
 /** 경로 결과가 지금 입력과 맞지 않아 저장할 수 없는 이유. 저장할 수 있으면 빈 문자열. */
 const routeBlockReason = computed(() => {
+  if (needsTime.value) return '출발 시각을 입력하면 경로를 계산한 뒤 저장할 수 있어요.'
   if (currentKey.value == null) return '출발지와 도착지를 고르면 경로를 계산한 뒤 저장할 수 있어요.'
   // 추천 순서가 오면 경유지 순서와 경로가 바뀌므로, 지금 경로가 맞더라도 기다린다.
   if (optimizing.value) return '순서 추천을 받는 중이에요. 끝나면 저장할 수 있어요.'
@@ -539,7 +543,8 @@ async function loadCourse(id) {
   } catch (e) {
     if (id !== initSeq) return
     loadError.value = e
-    phase.value = ['NOT_FOUND', 'FORBIDDEN'].includes(e?.code) ? 'blocked' : 'error'
+    // 400은 /courses/abc/edit처럼 코스 번호가 아닌 주소다
+    phase.value = ['NOT_FOUND', 'FORBIDDEN'].includes(e?.code) || e?.status === 400 ? 'blocked' : 'error'
   }
 }
 
@@ -606,7 +611,7 @@ watch(() => props.courseId, init, { immediate: true })
               v-model="title"
               type="text"
               class="input field__input"
-              :maxlength="TITLE_MAX + 20"
+              :maxlength="TITLE_MAX * 2 + 20"
               autocomplete="off"
               placeholder="예: 부암동 백사실계곡 아침 산책"
               :aria-invalid="errors.title ? 'true' : undefined"
@@ -735,7 +740,8 @@ watch(() => props.courseId, init, { immediate: true })
         <section class="summary" aria-labelledby="summary-title">
           <h2 id="summary-title" class="summary__title">경로</h2>
           <div class="summary__status" role="status">
-            <p v-if="currentKey == null" class="muted">출발지와 도착지를 고르면 경로를 계산해요.</p>
+            <p v-if="needsTime" class="muted">출발 시각을 입력하면 경로를 계산해요.</p>
+            <p v-else-if="currentKey == null" class="muted">출발지와 도착지를 고르면 경로를 계산해요.</p>
             <p v-else-if="optimizing" class="summary__busy">
               <span class="summary__spinner" aria-hidden="true"></span>추천 순서를 찾고 있어요. 길게는 20초쯤 걸려요.
             </p>

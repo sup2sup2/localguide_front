@@ -66,6 +66,8 @@ describe('CourseListView', () => {
     expect(card.text()).toContain('부암동 아침 산책')
     expect(card.text()).toContain('부암동 주민센터')
     expect(card.text()).toContain('능금나무길 빵집')
+    // 화살표 양쪽에 빈칸이 있다
+    expect(card.find('.card__route').text()).toBe('부암동 주민센터에서 → 능금나무길 빵집까지')
     expect(card.find('.card__meta').text()).toBe('경유지 2곳, 도보 약 35분, 2026.12.20에 만듦')
   })
 

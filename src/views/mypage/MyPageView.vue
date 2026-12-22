@@ -154,8 +154,7 @@ onMounted(() => {
             <RouterLink :to="`/courses/${encodeURIComponent(c.courseId)}`" class="course">
               <strong class="course__title">{{ c.title }}</strong>
               <span class="course__route">
-                {{ c.departureName }}<span class="sr-only">에서</span>
-                <span aria-hidden="true">→</span>
+                {{ c.departureName }}<span class="sr-only">에서</span>{{ ' ' }}<span aria-hidden="true">→</span>
                 {{ c.arrivalName }}<span class="sr-only">까지</span>
               </span>
               <span v-if="courseMeta(c)" class="course__meta">{{ courseMeta(c) }}</span>

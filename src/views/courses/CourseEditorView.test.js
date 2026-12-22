@@ -355,6 +355,19 @@ describe('CourseEditorView 만들기', () => {
     expect(document.activeElement).toBe(title.element)
   })
 
+  it('이모지로도 100자까지 쓸 수 있고, 글자 수와 제한이 맞는다', async () => {
+    const { w } = await mountAt('/courses/new')
+    const title = w.find('#' + w.find('label.field__label').attributes('for'))
+    // maxlength는 이모지를 2로 세므로 100자(코드 포인트)를 막지 않아야 한다
+    expect(Number(title.attributes('maxlength'))).toBeGreaterThanOrEqual('😀'.repeat(100).length)
+    await title.setValue('😀'.repeat(100))
+    expect(w.find('.field__hint').text()).toBe('100/100자')
+    await button(w, '코스 저장').trigger('click')
+    expect(title.attributes('aria-invalid')).toBeUndefined()
+    await title.setValue('😀'.repeat(101))
+    expect(w.text()).toContain('코스 이름은 100자까지 쓸 수 있어요.')
+  })
+
   it('경로를 계산 중이거나 실패하면 저장을 막고, 다시 계산할 수 있다', async () => {
     const pending = deferred()
     vi.mocked(getRoute).mockReturnValueOnce(pending.promise)
@@ -688,6 +701,21 @@ describe('CourseEditorView 고치기', () => {
     expect(body.stops[1].sourceType).toBe('TOUR_API')
     expect(body.travelMode).toBe('CAR')
     expect(router.currentRoute.value.fullPath).toBe('/courses/5')
+  })
+
+  it('출발 시각만 비우면 출발 시각을 넣으라고 안내한다', async () => {
+    vi.mocked(getCourse).mockResolvedValue(COURSE)
+    const { w } = await mountAt('/courses/5/edit')
+    await w.find('input[type="datetime-local"]').setValue('')
+    expect(w.find('.summary__status').text()).toBe('출발 시각을 입력하면 경로를 계산해요.')
+    expect(w.find('.save__hint').text()).toBe('출발 시각을 입력하면 경로를 계산한 뒤 저장할 수 있어요.')
+  })
+
+  it('코스 번호가 아닌 주소(400)면 고칠 수 없는 코스로 안내한다', async () => {
+    vi.mocked(getCourse).mockRejectedValue(new ApiError(400, 'INVALID_REQUEST', 'x'))
+    const { w } = await mountAt('/courses/abc/edit')
+    expect(w.text()).toContain('고칠 수 없는 코스예요')
+    expect(w.findAll('a').some((a) => a.text() === '내 코스 목록')).toBe(true)
   })
 
   it('editable이 false면 상세로 돌려보낸다', async () => {
