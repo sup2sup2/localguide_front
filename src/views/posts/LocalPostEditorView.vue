@@ -88,11 +88,15 @@ async function openSearch() {
   searchPanel.value?.focus()
 }
 
-async function onPick(place) {
-  form.value.place = toPostPlace(place)
+async function closeSearch() {
   searching.value = false
   await nextTick()
   placeButton.value?.$el?.focus()
+}
+
+function onPick(place) {
+  form.value.place = toPostPlace(place)
+  return closeSearch()
 }
 
 // ---- 저장 ----
@@ -326,7 +330,7 @@ watch(() => props.postId, init, { immediate: true })
             <BaseButton v-if="!searching" ref="placeButton" size="sm" variant="secondary" @click="openSearch">
               다른 장소 찾기
             </BaseButton>
-            <BaseButton v-else size="sm" variant="ghost" @click="searching = false">그대로 두기</BaseButton>
+            <BaseButton v-else size="sm" variant="ghost" @click="closeSearch">그대로 두기</BaseButton>
           </div>
           <PlaceSearchPanel
             v-if="searching"

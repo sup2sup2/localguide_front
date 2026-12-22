@@ -22,11 +22,14 @@ import {
   buildGuideRequest,
   emptyGuideForm,
   isActive,
+  latestMeeting,
   toGuideForm,
   validateGuide,
 } from '@/components/guides/guideModel'
+import { keepValueOnWheel } from '@/components/guides/numberWheel'
 import { useLoader } from '@/components/mypage/useLoader'
 import { regionNameOf, verificationState } from '@/components/mypage/verification'
+import { toLocalIsoString } from '@/utils/format'
 
 /** 화면에 놓인 순서. 저장할 때 첫 오류로 포커스를 옮긴다. */
 const FIELDS = ['title', 'description', 'meetingAt', 'meetingPlace', 'maxParticipants', 'feeAmount']
@@ -48,6 +51,8 @@ const loadError = ref(null)
 const verification = ref('none')
 
 const form = ref(emptyGuideForm())
+/** 입력칸의 max(분까지). 이것이 없으면 연도가 6자리까지 들어간다. */
+const meetingMax = toLocalIsoString(latestMeeting()).slice(0, 16)
 const region = ref({ code: '', name: '' })
 /** 고치는 글. 새 글이면 null */
 const recruit = ref(null)
@@ -267,6 +272,7 @@ watch(() => props.recruitId, init, { immediate: true })
             v-model="form.meetingAt"
             type="datetime-local"
             step="60"
+            :max="meetingMax"
             class="input field__input field__input--short"
             :disabled="locked"
           />
@@ -298,6 +304,7 @@ watch(() => props.recruitId, init, { immediate: true })
             :min="Math.max(approved, 1)"
             :max="PARTICIPANTS_MAX"
             class="input field__input field__input--short"
+            @wheel.passive="keepValueOnWheel"
           />
           <p :id="idOf('maxParticipants-hint')" class="field__hint">가이드를 뺀 참여자 수예요.</p>
           <p v-if="errors.maxParticipants" :id="idOf('maxParticipants-error')" class="field__error" role="alert">
@@ -316,6 +323,7 @@ watch(() => props.recruitId, init, { immediate: true })
             step="1"
             class="input field__input field__input--short"
             :disabled="locked"
+            @wheel.passive="keepValueOnWheel"
           />
           <p :id="idOf('feeAmount-hint')" class="field__hint">무료면 0을 넣어요. 참가비는 신청을 승인한 뒤에 받아요.</p>
           <p v-if="errors.feeAmount" :id="idOf('feeAmount-error')" class="field__error" role="alert">{{ errors.feeAmount }}</p>

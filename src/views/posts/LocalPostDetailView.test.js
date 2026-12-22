@@ -301,6 +301,9 @@ describe('댓글', () => {
     await form.trigger('submit')
     expect(form.find('[role="alert"]').text()).toBe('1,000자까지 쓸 수 있어요.')
     expect(api.createComment).not.toHaveBeenCalled()
+    await form.find('textarea').setValue('가'.repeat(1000)) // 고치면 다시 누르지 않아도 사라진다
+    expect(form.find('[role="alert"]').exists()).toBe(false)
+    expect(form.find('textarea').attributes('aria-invalid')).toBeUndefined()
   })
 
   it('보내지 못하면 쓴 글을 남겨 둔다', async () => {

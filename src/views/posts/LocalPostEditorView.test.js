@@ -198,6 +198,18 @@ describe('노트 쓰기', () => {
     expect(button(w, '사진 추가 (10/10)').attributes('disabled')).toBeDefined()
   })
 
+  it('추천 종류를 바꿨다 돌아와 사진을 더해도 옮긴 사진의 버튼에 포커스가 있다', async () => {
+    const { w } = await mountAt('/posts/new')
+    await addFiles(w, photo('a.jpg'))
+    await button(w, '코스 추천').trigger('click')
+    await button(w, '장소 추천').trigger('click')
+    await addFiles(w, photo('b.jpg'), photo('c.jpg'))
+    await w.find('button[aria-label="2번째 사진 앞으로"]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('.photos__img').map((i) => i.attributes('alt').split(': ')[1])).toEqual(['b.jpg', 'a.jpg', 'c.jpg'])
+    expect(document.activeElement.getAttribute('aria-label')).toBe('1번째 사진 뒤로')
+  })
+
   it('쓰던 글이 있으면 나가기 전에 묻는다', async () => {
     const { w, router } = await mountAt('/posts/new')
     await field(w, '제목').setValue('쓰던 글')
@@ -226,6 +238,16 @@ describe('노트 고치기', () => {
       title: '국숫집', content: '맛있어요', contentTypeId: 39, place: { ...FOUND, placeName: '손국수' }, fileIds: ['32', '60'],
     })
     expect(router.currentRoute.value.path).toBe('/posts/7')
+  })
+
+  it('장소를 그대로 두면 "다른 장소 찾기"로 포커스를 돌려준다', async () => {
+    const { w } = await mountAt('/posts/7/edit')
+    await button(w, '다른 장소 찾기').trigger('click')
+    await flushPromises()
+    await button(w, '그대로 두기').trigger('click')
+    await flushPromises()
+    expect(w.find('.search').exists()).toBe(false)
+    expect(document.activeElement).toBe(button(w, '다른 장소 찾기').element)
   })
 
   it('남의 글이면 상세로 보낸다', async () => {

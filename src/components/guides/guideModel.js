@@ -111,11 +111,16 @@ function sameMeeting(form, recruit) {
   return !!recruit && form.meetingAt === toGuideForm(recruit).meetingAt
 }
 
-function meetingProblem(at, now) {
-  if (at.getTime() <= now.getTime()) return '지금보다 뒤의 시각을 골라 주세요.'
+/** 고를 수 있는 가장 늦은 투어 일시 */
+export function latestMeeting(now = new Date()) {
   const latest = new Date(now)
   latest.setFullYear(latest.getFullYear() + MEETING_YEARS_MAX)
-  return at.getTime() > latest.getTime() ? `지금부터 ${MEETING_YEARS_MAX}년 안의 시각을 골라 주세요.` : ''
+  return latest
+}
+
+function meetingProblem(at, now) {
+  if (at.getTime() <= now.getTime()) return '지금보다 뒤의 시각을 골라 주세요.'
+  return at.getTime() > latestMeeting(now).getTime() ? `지금부터 ${MEETING_YEARS_MAX}년 안의 시각을 골라 주세요.` : ''
 }
 
 function textProblem(value, max, label, particle) {
