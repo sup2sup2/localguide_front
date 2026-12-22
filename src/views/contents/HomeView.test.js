@@ -131,6 +131,7 @@ describe('HomeView 탈퇴 안내', () => {
 
     await status.find('button').trigger('click')
     expect(w.find('.home__notice-wrap').text()).toBe('')
+    expect(document.activeElement).toBe(w.find('#home-title').element) // 닫기 버튼이 사라져도 포커스를 잃지 않는다
     wrapper.unmount()
 
     const again = await mountHome()

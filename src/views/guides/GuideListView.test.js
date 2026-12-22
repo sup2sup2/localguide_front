@@ -49,6 +49,7 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
+  delete Element.prototype.scrollIntoView
 })
 
 describe('동네 투어 목록', () => {
@@ -95,10 +96,32 @@ describe('동네 투어 목록', () => {
     vi.mocked(getGuideRecruits).mockResolvedValue(page([]))
     const { w, router } = await mountAt('/guides?status=CLOSED')
     expect(w.text()).toContain('이 조건에 맞는 투어가 없어요.')
-    await button(w, '조건 초기화').trigger('click')
+    const reset = button(w, '조건 초기화')
+    reset.element.focus()
+    await reset.trigger('click')
     await flushPromises()
+    expect(reset.element.isConnected).toBe(false)
+    expect(document.activeElement).toBe(w.find('#guides-count').element)
     expect(router.currentRoute.value.fullPath).toBe('/guides')
     expect(w.text()).toContain('아직 열린 투어가 없어요.')
+  })
+
+  it('쪽을 옮기면 결과가 그려진 뒤 처음으로 스크롤한다', async () => {
+    vi.mocked(getGuideRecruits).mockResolvedValue(page([ITEM], { totalElements: 30, totalPages: 3 }))
+    const { w } = await mountAt('/guides')
+    const calls = []
+    Element.prototype.scrollIntoView = function scrollIntoView() {
+      calls.push(w.findAll('.guide-card').length)
+    }
+    let respond
+    vi.mocked(getGuideRecruits).mockReturnValueOnce(new Promise((r) => (respond = r)))
+    await w.findAll('nav button').find((b) => b.text().startsWith('다음')).trigger('click')
+    await flushPromises()
+    expect(calls).toEqual([])
+    respond(page([ITEM], { page: 2, totalElements: 30, totalPages: 3 }))
+    await flushPromises()
+    expect(calls).toEqual([1])
+    expect(document.activeElement).toBe(w.find('#guides-count').element)
   })
 
   it('불러오지 못하면 다시 시도할 수 있다', async () => {

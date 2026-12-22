@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getContents } from '@/api/contents'
 import { getMyCourses } from '@/api/users'
@@ -25,6 +25,14 @@ const auth = useAuthStore()
 const NOTICE_DELAY_MS = 200
 const withdrawn = ref(false)
 let noticeTimer = null
+const title = ref(null)
+
+async function closeNotice() {
+  withdrawn.value = false
+  await nextTick()
+  // 닫기 버튼이 사라져 잃은 포커스를 화면 제목으로 옮긴다
+  title.value?.focus({ preventScroll: true })
+}
 
 // 동네 선택(히어로 폼)은 아래 "둘러보기" 구역의 지역 조건도 된다.
 const sidoCode = ref('')
@@ -138,7 +146,7 @@ onBeforeUnmount(() => {
     <div class="container home__notice-wrap" role="status">
       <div v-if="withdrawn" class="home__notice">
         <p>탈퇴가 끝났어요. 그동안 Masil을 이용해 주셔서 고마워요.</p>
-        <button type="button" class="home__notice-close" @click="withdrawn = false">
+        <button type="button" class="home__notice-close" @click="closeNotice">
           <span class="sr-only">안내 닫기</span>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
@@ -150,7 +158,7 @@ onBeforeUnmount(() => {
     <section class="hero" aria-labelledby="home-title">
       <div class="container hero__inner">
         <div class="hero__text">
-          <h1 id="home-title" class="hero__title">천천히 걸어야<br />보이는 동네가 있어요</h1>
+          <h1 id="home-title" ref="title" class="hero__title" tabindex="-1">천천히 걸어야<br />보이는 동네가 있어요</h1>
           <p class="hero__desc">현지인이 직접 걸어 보고 남긴 산책 노트와 관광공사의 공식 정보를 함께 찾아보세요.</p>
           <SearchForm
             class="hero__form"
