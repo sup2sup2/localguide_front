@@ -24,6 +24,7 @@ export const ERROR_MESSAGES = {
 
   // 없음
   PLACE_NOT_FOUND: '관광지 정보를 찾을 수 없어요. 목록에서 다시 골라 주세요.',
+  WALK_ROUTE_NOT_FOUND: '걸어서 갈 수 있는 길을 찾지 못했어요. 장소를 바꾸거나 이동 수단을 자동차로 바꿔 보세요.',
   ROUTE_NOT_FOUND: '경로를 찾을 수 없어요. 출발지, 도착지, 경유지를 바꿔 보세요.',
   NOT_FOUND: '찾는 내용이 없어요. 삭제됐거나 볼 수 없는 항목이에요.',
   VIDEO_NOT_AVAILABLE: '볼 수 없는 영상이에요. 공개된 유튜브 영상인지 확인해 주세요.',

@@ -2,12 +2,13 @@
 // 내 산책 코스 목록(회원 전용). 공개 코스 목록 API가 없어 내 코스만 보여 준다.
 import { computed, onMounted } from 'vue'
 import { getMyCourses } from '@/api/users'
-import { formatDate, formatDuration } from '@/utils/format'
+import { formatDate } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import { travelTimeText } from '@/components/courses/courseModel'
 import { useLoader } from '@/components/mypage/useLoader'
 
 const courses = useLoader(getMyCourses)
@@ -17,8 +18,8 @@ const loaded = computed(() => courses.data.value !== null)
 function meta(c) {
   const parts = []
   if (typeof c.stopCount === 'number') parts.push(c.stopCount > 0 ? `경유지 ${c.stopCount}곳` : '경유지 없음')
-  const d = formatDuration(c.totalDurationSec)
-  if (d) parts.push(`약 ${d}`)
+  const time = travelTimeText(c)
+  if (time) parts.push(time)
   const made = formatDate(c.createdAt)
   if (made) parts.push(`${made}에 만듦`)
   return parts.join(', ')

@@ -11,6 +11,7 @@ import { isCanceled } from '@/api/http'
 import { getTourSpot, tourSpotToStop } from '@/api/tourSpots'
 import { parseLocalDateTime } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
+import ChipGroup from '@/components/common/ChipGroup.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -21,6 +22,7 @@ import { useRoutePlanner } from '@/components/courses/useRoutePlanner'
 import {
   MAX_STOPS,
   TITLE_MAX,
+  TRAVEL_MODES,
   applyStopOrder,
   buildCourseRequest,
   buildMarkers,
@@ -66,6 +68,7 @@ const ids = {
   stopsError: `course-stops-error-${uid}`,
   saveHint: `course-save-hint-${uid}`,
   optimizeHint: `course-optimize-hint-${uid}`,
+  modeHint: `course-mode-hint-${uid}`,
 }
 
 const isEdit = computed(() => !!props.courseId)
@@ -74,6 +77,9 @@ const detailPath = computed(() => (props.courseId ? `/courses/${encodeURICompone
 // ---- 입력 ----
 const title = ref('')
 const timeInput = ref('')
+const travelMode = ref('WALK')
+/** 이동 수단을 직접 골랐는지. 고르지 않았으면 영상으로 등록할 때 자동차로 바꾼다 */
+const modeChosen = ref(false)
 const departure = ref(null)
 const arrival = ref(null)
 const stops = ref([])
@@ -89,6 +95,7 @@ const inputs = () => ({
   departure: departure.value,
   arrival: arrival.value,
   departureTime: departureTime.value,
+  travelMode: travelMode.value,
   stops: stops.value,
 })
 const currentKey = computed(() => routeKey(inputs()))
@@ -385,6 +392,8 @@ function registerFromVideo({ title: videoTitle, places }) {
   departure.value = toPoint(places[0])
   arrival.value = toPoint(places[places.length - 1])
   stops.value = places.slice(1, -1).map(toStop)
+  // 영상에 나온 곳은 서로 멀 때가 많다.
+  if (!modeChosen.value) travelMode.value = 'CAR'
   target.value = 'stop'
   const errs = validateCourse({ title: title.value, ...inputs() })
   if (Object.keys(errs).length) {
@@ -418,6 +427,7 @@ const currentState = computed(() =>
   JSON.stringify({
     title: title.value,
     time: timeInput.value,
+    travelMode: travelMode.value,
     departure: departure.value,
     arrival: arrival.value,
     stops: stops.value.map(({ uid: _uid, ...rest }) => rest),
@@ -460,6 +470,8 @@ function resetForm() {
   pickError.value = ''
   title.value = ''
   timeInput.value = toInputValue(nextHour())
+  travelMode.value = 'WALK'
+  modeChosen.value = false
   departure.value = null
   arrival.value = null
   stops.value = []
@@ -513,6 +525,7 @@ async function loadCourse(id) {
     title.value = course.title || ''
     const at = parseLocalDateTime(course.departureTime)
     timeInput.value = toInputValue(at || nextHour())
+    travelMode.value = course.travelMode === 'WALK' ? 'WALK' : 'CAR'
     departure.value = toPoint(course.departure)
     arrival.value = toPoint(course.arrival)
     stops.value = sortedStops(course).map(toStop)
@@ -618,6 +631,17 @@ watch(() => props.courseId, init, { immediate: true })
               {{ errors.departureTime }}
             </p>
           </div>
+          <div class="field">
+            <p class="field__label" aria-hidden="true">이동 수단</p>
+            <ChipGroup
+              v-model="travelMode"
+              label="이동 수단"
+              :options="TRAVEL_MODES"
+              :aria-describedby="ids.modeHint"
+              @change="modeChosen = true"
+            />
+            <p :id="ids.modeHint" class="field__hint">거리와 시간, 지도 경로를 이 기준으로 계산해요.</p>
+          </div>
         </section>
 
         <section class="panel" aria-labelledby="order-title">
@@ -718,7 +742,7 @@ watch(() => props.courseId, init, { immediate: true })
             <p v-else-if="planner.status.value === 'loading'" class="summary__busy">
               <span class="summary__spinner" aria-hidden="true"></span>경로를 계산하고 있어요. 길게는 20초쯤 걸려요.
             </p>
-            <p v-else-if="freshRoute" class="summary__total">총 {{ totalText(freshRoute) }}</p>
+            <p v-else-if="freshRoute" class="summary__total">총 {{ totalText({ ...freshRoute, travelMode }) }}</p>
           </div>
           <ErrorNotice
             v-if="currentKey != null && !optimizing && planner.status.value === 'error'"
@@ -744,7 +768,10 @@ watch(() => props.courseId, init, { immediate: true })
               순서 최적화
             </BaseButton>
             <p :id="ids.optimizeHint" class="summary__hint">
-              경유지가 2곳 이상일 때 가장 짧은 순서를 추천해요. 하루에 쓸 수 있는 횟수(서비스 전체 50번)가 정해져 있어요.
+              <template v-if="travelMode === 'WALK'">경유지가 2곳 이상일 때 직선거리로 가장 짧은 순서를 추천해요.</template>
+              <template v-else>
+                경유지가 2곳 이상일 때 가장 짧은 순서를 추천해요. 하루에 쓸 수 있는 횟수(서비스 전체 50번)가 정해져 있어요.
+              </template>
             </p>
             <ErrorNotice v-if="optimizeError" class="summary__error" :error="optimizeError" />
           </div>

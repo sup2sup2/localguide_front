@@ -5,13 +5,14 @@ import { getMyApplications, getMyCourses, getMyPosts, getMyRecruits } from '@/ap
 import { getMyVerification } from '@/api/verification'
 import { useAdminStore } from '@/stores/admin'
 import { useAuthStore } from '@/stores/auth'
-import { formatDate, formatDuration } from '@/utils/format'
+import { formatDate } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import GuideStatusTag from '@/components/guides/GuideStatusTag.vue'
+import { travelTimeText } from '@/components/courses/courseModel'
 import { APPLICATION_STATUS, formatMeeting } from '@/components/guides/guideModel'
 import NicknameEditor from '@/components/mypage/NicknameEditor.vue'
 import VerificationStatus from '@/components/mypage/VerificationStatus.vue'
@@ -52,8 +53,8 @@ const applicationList = computed(() =>
 function courseMeta(c) {
   const parts = []
   if (typeof c.stopCount === 'number') parts.push(c.stopCount > 0 ? `경유지 ${c.stopCount}곳` : '경유지 없음')
-  const d = formatDuration(c.totalDurationSec)
-  if (d) parts.push(`약 ${d}`)
+  const time = travelTimeText(c)
+  if (time) parts.push(time)
   return parts.join(', ')
 }
 

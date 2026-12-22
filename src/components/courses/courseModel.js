@@ -10,6 +10,11 @@ export const ADDRESS_MAX = 255
 /** 경유지 외부 ID(TourAPI contentId, TMAP POI ID) 최대 길이. 백엔드 CourseService.toStops와 같다 */
 export const EXTERNAL_ID_MAX = 50
 export const SOURCE_TYPES = ['TOUR_API', 'TMAP']
+/** 코스의 이동 수단. 거리, 시간, 지도 경로를 이 기준으로 계산한다 */
+export const TRAVEL_MODES = [
+  { value: 'WALK', label: '도보' },
+  { value: 'CAR', label: '자동차' },
+]
 /** 입력이 바뀐 뒤 경로를 다시 묻기까지 기다리는 시간. 위/아래를 여러 번 눌러도 요청은 한 번만 간다. */
 export const ROUTE_DEBOUNCE_MS = 350
 
@@ -100,29 +105,31 @@ export function parseInputValue(value) {
 /**
  * POST /courses/route, /courses/optimize 본문(RouteReq).
  * 경유지는 좌표만 보낸다(백엔드는 좌표만 쓴다).
- * @param {{departure: object, arrival: object, departureTime: Date, stops: Array<object>}} input
+ * @param {{departure: object, arrival: object, departureTime: Date, travelMode: string, stops: Array<object>}} input
  */
-export function buildRouteRequest({ departure, arrival, departureTime, stops }) {
+export function buildRouteRequest({ departure, arrival, departureTime, travelMode, stops }) {
   const point = (p) => ({ name: p.name, lat: num(p.lat), lng: num(p.lng) })
   return {
     departure: point(departure),
     arrival: point(arrival),
     departureTime: toLocalIsoString(departureTime),
+    travelMode,
     stops: stops.map((s) => ({ lat: num(s.lat), lng: num(s.lng) })),
   }
 }
 
 /**
  * 경로 결과가 어떤 입력에 대한 것인지 나타내는 키. 이름은 경로와 상관없으므로 빼고,
- * 출발 시각은 분 단위(백엔드도 분 단위로 자른다)로 맞춘다.
+ * 출발 시각은 분 단위(백엔드도 분 단위로 자른다)로 맞춘다. 걷는 시간은 출발 시각과 상관없으므로 도보에서는 시각을 뺀다.
  * 경로를 계산할 수 없는 입력(출발지·도착지·시각이 없음)이면 null.
  */
-export function routeKey({ departure, arrival, departureTime, stops }) {
+export function routeKey({ departure, arrival, departureTime, travelMode, stops }) {
   if (!hasCoords(departure) || !hasCoords(arrival)) return null
   if (!(departureTime instanceof Date) || Number.isNaN(departureTime.getTime())) return null
   if (stops.some((s) => !hasCoords(s))) return null
   const at = (p) => `${num(p.lat)},${num(p.lng)}`
-  return [toLocalIsoString(departureTime).slice(0, 16), at(departure), ...stops.map(at), at(arrival)].join('|')
+  const by = travelMode === 'WALK' ? travelMode : toLocalIsoString(departureTime).slice(0, 16)
+  return [by, at(departure), ...stops.map(at), at(arrival)].join('|')
 }
 
 /**
@@ -139,9 +146,9 @@ export function isRouteConsistent(route, stopCount) {
  * - 경유지 i의 legDistanceM·legDurationSec = route.legs[i] (직전 지점에서 이 경유지까지, 백엔드 CourseStopRequest 주석).
  * - 마지막 leg(마지막 경유지 → 도착지)는 넣을 자리가 없어 보내지 않는다. 총 거리·시간에서 빼면 다시 구할 수 있다(courseLegs).
  * - routePolyline은 백엔드 순서 [[lng, lat]] 그대로 보낸다.
- * @param {{title: string, departure: object, arrival: object, departureTime: Date, stops: Array<object>, route: object}} input
+ * @param {{title: string, departure: object, arrival: object, departureTime: Date, travelMode: string, stops: Array<object>, route: object}} input
  */
-export function buildCourseRequest({ title, departure, arrival, departureTime, stops, route }) {
+export function buildCourseRequest({ title, departure, arrival, departureTime, travelMode, stops, route }) {
   const legs = Array.isArray(route?.legs) ? route.legs : []
   const point = (p) => ({ name: (p.name || '').trim(), lat: num(p.lat), lng: num(p.lng) })
   const legValue = (v) => (isNum(v) ? v : null)
@@ -150,6 +157,7 @@ export function buildCourseRequest({ title, departure, arrival, departureTime, s
     departure: point(departure),
     arrival: point(arrival),
     departureTime: toLocalIsoString(departureTime),
+    travelMode,
     stops: stops.map((s, i) => ({
       sourceType: s.sourceType,
       externalPlaceId: String(s.externalPlaceId),
@@ -275,12 +283,21 @@ export function legText(leg) {
   return [formatDistance(leg.distanceM), formatDuration(leg.durationSec)].filter(Boolean).join(', ')
 }
 
-/** "3.1km, 약 40분" */
+/** "도보", "자동차". 모르는 값이면 빈 문자열. */
+export function travelModeLabel(mode) {
+  return TRAVEL_MODES.find((m) => m.value === mode)?.label ?? ''
+}
+
+/** "도보 약 40분". 이동 수단을 모르면 "약 40분", 시간이 없으면 빈 문자열. */
+export function travelTimeText({ travelMode, totalDurationSec }) {
+  const t = formatDuration(totalDurationSec)
+  return t ? [travelModeLabel(travelMode), `약 ${t}`].filter(Boolean).join(' ') : ''
+}
+
+/** "3.1km, 도보 약 40분" */
 export function totalText(route) {
   if (!route) return ''
-  const d = formatDistance(route.totalDistanceM)
-  const t = formatDuration(route.totalDurationSec)
-  return [d, t && `약 ${t}`].filter(Boolean).join(', ')
+  return [formatDistance(route.totalDistanceM), travelTimeText(route)].filter(Boolean).join(', ')
 }
 
 /**

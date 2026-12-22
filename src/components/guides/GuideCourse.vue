@@ -31,7 +31,7 @@ const view = computed(() => {
 
 <template>
   <section class="guide-course" aria-labelledby="guide-course-title">
-    <h2 id="guide-course-title" class="guide-course__title">함께 걸을 코스</h2>
+    <h2 id="guide-course-title" class="guide-course__title">{{ course.travelMode === 'CAR' ? '함께 둘러볼 코스' : '함께 걸을 코스' }}</h2>
     <p class="guide-course__name">
       <strong>{{ course.title }}</strong>
       <span v-if="view.summary" class="muted">{{ view.summary }}</span>

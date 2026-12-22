@@ -190,10 +190,11 @@ describe('CourseEditorView 만들기', () => {
       departure: { name: '부암동 주민센터', lat: 37.592, lng: 126.963 },
       arrival: { name: '능금나무길 빵집', lat: 37.596, lng: 126.958 },
       departureTime: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:00:00$/),
+      travelMode: 'WALK',
       stops: [],
     })
     expect(options.signal).toBeInstanceOf(AbortSignal)
-    expect(w.find('.summary__total').text()).toBe('총 900m, 약 1분')
+    expect(w.find('.summary__total').text()).toBe('총 900m, 도보 약 1분')
     const map = w.findComponent({ name: 'MapView' })
     expect(map.props('polyline')).toEqual([
       [37.592, 126.963],
@@ -221,7 +222,7 @@ describe('CourseEditorView 만들기', () => {
     first.resolve(routeFor(0, 999))
     await flushPromises()
 
-    expect(w.find('.summary__total').text()).toBe('총 600m, 약 2분')
+    expect(w.find('.summary__total').text()).toBe('총 600m, 도보 약 2분')
     expect(w.findAll('ol.stops > li')[1].text()).toContain('직전 지점에서 300m, 1분')
   })
 
@@ -244,10 +245,39 @@ describe('CourseEditorView 만들기', () => {
       { lat: C.lat, lng: C.lng },
     ])
     expect(stopNames(w)).toEqual(['부암동 주민센터', '석파정', '백석동천 터', '백사실계곡', '능금나무길 빵집'])
-    expect(w.find('.summary__total').text()).toBe('총 2km, 약 4분')
+    expect(w.find('.summary__total').text()).toBe('총 2km, 도보 약 4분')
     // 함께 온 경로를 쓰므로 다시 묻지 않는다
     expect(getRoute).toHaveBeenCalledTimes(routeCalls)
     expect(statusText(w)).toContain('추천 순서로 경유지를 바꿨어요.')
+  })
+
+  it('이동 수단을 바꾸면 그 기준으로 다시 계산하고 안내도 바뀐다', async () => {
+    vi.mocked(getRoute).mockImplementation(async (body) => routeFor(0, body.travelMode === 'WALK' ? 900 : 1500))
+    const { w } = await mountAt('/courses/new')
+    await pick(w, DEP, 'departure')
+    await pick(w, ARR, 'arrival')
+    const group = w.find('[role="group"][aria-label="이동 수단"]')
+    expect(group.findAll('button').map((b) => [b.text(), b.attributes('aria-pressed')])).toEqual([
+      ['도보', 'true'],
+      ['자동차', 'false'],
+    ])
+    expect(w.text()).toContain('직선거리로 가장 짧은 순서')
+    expect(w.text()).not.toContain('서비스 전체 50번')
+
+    await group.findAll('button')[1].trigger('click')
+    await flushPromises()
+    expect(getRoute).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(getRoute).mock.calls[1][0].travelMode).toBe('CAR')
+    expect(w.find('.summary__total').text()).toBe('총 1.5km, 자동차 약 1분')
+    expect(w.text()).toContain('서비스 전체 50번')
+  })
+
+  it('걸어서 갈 수 없는 곳이면 이동 수단을 바꿔 보라고 알린다', async () => {
+    vi.mocked(getRoute).mockRejectedValue(new ApiError(404, 'WALK_ROUTE_NOT_FOUND', 'x'))
+    const { w } = await mountAt('/courses/new')
+    await pick(w, DEP, 'departure')
+    await pick(w, ARR, 'arrival')
+    expect(w.text()).toContain('걸어서 갈 수 있는 길을 찾지 못했어요')
   })
 
   it('경유지가 2곳보다 적으면 순서 최적화를 쓸 수 없다', async () => {
@@ -437,6 +467,7 @@ describe('CourseEditorView 만들기', () => {
       departure: { name: '부암동 주민센터', lat: 37.592, lng: 126.963 },
       arrival: { name: '능금나무길 빵집', lat: 37.596, lng: 126.958 },
       departureTime: '2026-12-21T09:00:00',
+      travelMode: 'WALK',
       stops: [
         { sourceType: 'TMAP', externalPlaceId: 'a', placeName: '백석동천 터', address: '백석동천 터 주소', lat: 37.594, lng: 126.961, legDistanceM: 700, legDurationSec: 600 },
         { sourceType: 'TMAP', externalPlaceId: 'b', placeName: '백사실계곡', address: '백사실계곡 주소', lat: 37.595, lng: 126.96, legDistanceM: 400, legDurationSec: 900 },
@@ -514,12 +545,28 @@ describe('CourseEditorView 유튜브 영상으로 만들기', () => {
     expect(getRoute).toHaveBeenCalledTimes(1)
     const body = createCourse.mock.calls[0][0]
     expect(body.title).toBe('영월 여행')
+    // 영상에 나온 곳은 서로 멀 때가 많아 자동차로 계산한다
+    expect(body.travelMode).toBe('CAR')
+    expect(getRoute.mock.calls[0][0].travelMode).toBe('CAR')
     expect([body.departure.name, body.stops.map((s) => s.placeName), body.arrival.name]).toEqual([
       A.placeName,
       [B.placeName],
       ARR.placeName,
     ])
     expect(router.currentRoute.value.path).toBe('/courses/77')
+  })
+
+  it('이동 수단을 직접 골랐으면 영상으로 등록해도 그대로 쓴다', async () => {
+    await mountAt('/courses/new')
+    const modes = wrapper.findAll('[role="group"][aria-label="이동 수단"] button')
+    await modes[1].trigger('click')
+    await modes[0].trigger('click')
+    await findPlaces([seen('A', A), seen('B', B)])
+    getRoute.mockResolvedValue(routeFor(0))
+    createCourse.mockResolvedValue({ courseId: '80' })
+    await press('2곳으로 코스 등록').trigger('click')
+    await flushPromises()
+    expect(createCourse.mock.calls[0][0].travelMode).toBe('WALK')
   })
 
   it('경로를 계산하지 못하면 저장하지 않고 이유를 알리며, 채운 장소는 남긴다', async () => {
@@ -596,6 +643,7 @@ describe('CourseEditorView 고치기', () => {
     departure: { name: '부암동 주민센터', lat: 37.592, lng: 126.963 },
     arrival: { name: '능금나무길 빵집', lat: 37.596, lng: 126.958 },
     departureTime: '2026-12-21T09:00:00',
+    travelMode: 'CAR',
     totalDistanceM: 1600,
     totalDurationSec: 2100,
     routePolyline: [
@@ -615,7 +663,7 @@ describe('CourseEditorView 고치기', () => {
     expect(w.find('input[type="text"]').element.value).toBe('부암동 아침 산책')
     expect(w.find('input[type="datetime-local"]').element.value).toBe('2026-12-21T09:00')
     expect(stopNames(w)).toEqual(['부암동 주민센터', '백석동천 터', '백사실계곡', '능금나무길 빵집'])
-    expect(w.find('.summary__total').text()).toBe('총 1.6km, 약 35분')
+    expect(w.find('.summary__total').text()).toBe('총 1.6km, 자동차 약 35분')
     expect(w.findAll('ol.stops > li')[3].text()).toContain('직전 지점에서 500m, 10분')
     expect(getRoute).not.toHaveBeenCalled()
   })
@@ -638,6 +686,7 @@ describe('CourseEditorView 고치기', () => {
     expect(body.stops.map((s) => s.placeName)).toEqual(['백사실계곡', '백석동천 터'])
     expect(body.stops.map((s) => s.legDistanceM)).toEqual([200, 201])
     expect(body.stops[1].sourceType).toBe('TOUR_API')
+    expect(body.travelMode).toBe('CAR')
     expect(router.currentRoute.value.fullPath).toBe('/courses/5')
   })
 
