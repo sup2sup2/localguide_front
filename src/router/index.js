@@ -1,5 +1,6 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { START_LOCATION, createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { beginLeave, enterEntry, restoreScroll, saveOnPageHide } from './scrollRestore'
 
 // 각 뷰 파일 경로가 기능 브랜치의 소유 범위다.
 // contents: views/contents, posts: views/posts, auth: views/auth, mypage: views/mypage, courses: views/courses, guides: views/guides, payments: views/payments, chat: views/chat
@@ -206,13 +207,23 @@ export function createAppRouter(history = createWebHistory(import.meta.env.BASE_
     history,
     routes,
     scrollBehavior(to, from, savedPosition) {
-      if (savedPosition) return savedPosition
+      // 뒤로·앞으로: 내용이 그려진 뒤 옮겨야 하므로 restoreScroll이 맡는다.
+      // 지금 주소로 다시 가려던 것(to === from)은 화면이 바뀐 것이 아니다.
+      const position = to === from ? null : enterEntry(to.fullPath, savedPosition)
+      if (position) {
+        restoreScroll(position)
+        return false
+      }
       if (to.hash) return { el: to.hash, behavior: prefersReducedMotion() ? 'auto' : 'smooth' }
       // 같은 화면에서 쿼리만 바뀌면(필터, 페이지 등) 스크롤을 유지한다.
       if (to.path === from.path) return false
       return { top: 0 }
     },
   })
+
+  // 위치를 되돌리는 중에 떠나면 원래 위치를 남긴다(scrollRestore.js)
+  router.beforeEach(() => beginLeave())
+  window.addEventListener('pagehide', saveOnPageHide)
 
   router.beforeEach(async (to) => {
     if (!to.meta.requiresAuth) return true
@@ -224,7 +235,9 @@ export function createAppRouter(history = createWebHistory(import.meta.env.BASE_
     return true
   })
 
-  router.afterEach((to) => {
+  router.afterEach((to, from, failure) => {
+    // 이동을 취소했거나 같은 화면에서 쿼리·hash만 바뀌면(본문 바로가기 등) 지금 제목을 그대로 둔다.
+    if (failure || (from !== START_LOCATION && to.path === from.path)) return
     const title = to.meta.title
     document.title = title ? `${title} | Masil` : 'Masil - 천천히 걸어야 보이는 동네'
   })

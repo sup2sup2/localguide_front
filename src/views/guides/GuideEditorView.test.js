@@ -183,6 +183,30 @@ describe('투어 열기', () => {
     expect(document.activeElement).toBe(meetingAt.element)
   })
 
+  it('투어 일시의 max는 1년 뒤라서 연도를 4자리까지만 넣는다', async () => {
+    const { w } = await mountAt('/guides/new')
+    const max = field(w, '투어 일시').attributes('max')
+    expect(max).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+    const nextYear = new Date()
+    nextYear.setFullYear(nextYear.getFullYear() + 1)
+    expect(Math.abs(new Date(max) - nextYear)).toBeLessThan(2 * 60 * 1000)
+  })
+
+  it('정원·참가비 칸은 휠을 처리하는 동안만 읽기 전용이고 포커스를 지킨다', async () => {
+    const { w } = await mountAt('/guides/new')
+    for (const label of ['정원(명)', '한 사람 참가비(원)']) {
+      const input = field(w, label).element
+      input.focus()
+      const wheel = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true })
+      input.dispatchEvent(wheel)
+      expect(input.readOnly).toBe(true)
+      expect(wheel.defaultPrevented).toBe(false) // 페이지는 스크롤된다
+      await new Promise((r) => setTimeout(r, 5))
+      expect(input.readOnly).toBe(false)
+      expect(document.activeElement).toBe(input)
+    }
+  })
+
   it('저장하지 못하면 입력을 남기고 알린다', async () => {
     vi.mocked(createGuideRecruit).mockRejectedValue(new ApiError(403, 'LOCAL_VERIFICATION_REQUIRED', 'x'))
     const { w } = await mountAt('/guides/new')

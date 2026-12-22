@@ -60,6 +60,15 @@ async function mountAt(url) {
   return { w: wrapper, router }
 }
 
+/** scrollIntoView가 불릴 때마다 그때 화면에 카드가 있었는지 적는다 */
+function watchScroll(w, card) {
+  const calls = []
+  Element.prototype.scrollIntoView = function scrollIntoView() {
+    calls.push(w.findAll(card).length > 0)
+  }
+  return calls
+}
+
 const query = (router) => router.currentRoute.value.query
 
 beforeEach(() => {
@@ -81,6 +90,7 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
+  delete Element.prototype.scrollIntoView
 })
 
 describe('ExploreView 쿼리 동기화', () => {
@@ -232,6 +242,46 @@ describe('ExploreView 응답 처리', () => {
     await flushPromises()
     expect(query(router)).toEqual({ page: '3' })
     expect(w.find('nav [aria-current="page"]').text()).toContain('3')
+  })
+
+  it('쪽을 옮기면 결과가 그려진 뒤 처음으로 스크롤하고, 첫 진입과 뒤로 가기에서는 하지 않는다', async () => {
+    const { w, router } = await mountAt('/explore')
+    const calls = watchScroll(w, '.content-card')
+    const next = deferred()
+    vi.mocked(getContents).mockReturnValueOnce(next.promise)
+    await w.findAll('nav[aria-label="결과 쪽 이동"] button').find((b) => b.text().startsWith('다음')).trigger('click')
+    await flushPromises()
+    expect(calls).toEqual([])
+    next.resolve(pageOf([tour(3)], { page: 2, totalPages: 3, totalElements: 30 }))
+    await flushPromises()
+    expect(calls).toEqual([true])
+
+    router.back()
+    await flushPromises()
+    expect(query(router)).toEqual({})
+    expect(calls).toHaveLength(1)
+  })
+
+  it('쪽을 불러오는 사이 뒤로 가면 스크롤하지 않는다', async () => {
+    const { w, router } = await mountAt('/explore')
+    const calls = watchScroll(w, '.content-card')
+    vi.mocked(getContents).mockReturnValueOnce(new Promise(() => {}))
+    await w.findAll('nav[aria-label="결과 쪽 이동"] button').find((b) => b.text().startsWith('다음')).trigger('click')
+    await flushPromises()
+    router.back()
+    await flushPromises()
+    expect(w.findAll('.content-card')).toHaveLength(2)
+    expect(calls).toEqual([])
+  })
+
+  it('조건 초기화를 누르면 결과 제목으로 포커스를 옮긴다', async () => {
+    const { w } = await mountAt('/explore?contentTypeId=12')
+    const reset = w.findAll('.results__head button').find((b) => b.text() === '조건 초기화')
+    reset.element.focus()
+    await reset.trigger('click')
+    await flushPromises()
+    expect(reset.element.isConnected).toBe(false)
+    expect(document.activeElement).toBe(w.find('#explore-results-title').element)
   })
 
   it('쪽이 1000을 넘어도 쪽 이동은 1000쪽까지만 보이고, 결과 수는 실제 값을 보인다', async () => {

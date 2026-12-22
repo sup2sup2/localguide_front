@@ -55,6 +55,7 @@ const { chatSocket } = await import('@/api/stomp')
 const { setAccessToken } = await import('@/api/token')
 const { useAuthStore } = await import('@/stores/auth')
 const { useChatStore } = await import('@/stores/chat')
+const { FULLSCREEN_QUERY } = await import('@/components/chat/useInertOutside')
 const { default: ChatRoomView } = await import('./ChatRoomView.vue')
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -286,6 +287,15 @@ describe('ChatRoomView 입력', () => {
     expect(chatSocket.publish).not.toHaveBeenCalled()
   })
 
+  it('글자 수는 보낼 때처럼 양 끝 공백을 빼고 센다', async () => {
+    const { w, ta, send } = await ready()
+    await ta.setValue(`${'가'.repeat(1000)}\n  `)
+    expect(w.find('.composer__count').text()).toBe('남은 글자 0')
+    expect(send().attributes('aria-disabled')).toBeUndefined()
+    await ta.trigger('keydown', { key: 'Enter' })
+    expect(chatSocket.publish).toHaveBeenCalledWith('/pub/chat/messages', expect.objectContaining({ content: '가'.repeat(1000) }))
+  })
+
   it.each(['CHAT_ROOM_READ_ONLY', 'CHAT_PARTNER_LEFT'])('/user/queue/errors로 온 오류(%s)를 alert로 보이고 쓴 글을 되돌린다', async (code) => {
     const { w, ta } = await ready()
     await ta.setValue('안녕')
@@ -471,6 +481,52 @@ describe('ChatRoomView 구독 거부', () => {
   })
 })
 
+describe('ChatRoomView 대화 영역 크기', () => {
+  const RealResizeObserver = globalThis.ResizeObserver
+  let observers
+  beforeEach(() => {
+    observers = []
+    globalThis.ResizeObserver = class {
+      constructor(run) {
+        this.run = run
+        this.observe = vi.fn()
+        this.disconnect = vi.fn()
+        observers.push(this)
+      }
+    }
+  })
+  afterEach(() => {
+    globalThis.ResizeObserver = RealResizeObserver
+  })
+
+  it('영역이 줄면 맨 아래를 보던 때만 맨 아래에 두고, 위를 보던 때는 그대로 둔다', async () => {
+    vi.mocked(getMessages).mockResolvedValueOnce(page([msg(1)]))
+    const w = await mountRoom()
+    const log = w.find('[role="log"]')
+    const el = log.element
+    let clientHeight = 500
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => 2000 })
+    Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => clientHeight })
+    const observer = observers.find((o) => o.observe.mock.calls.some(([target]) => target === el))
+
+    el.scrollTop = 1500
+    await log.trigger('scroll')
+    clientHeight = 400 // 입력창이 늘어 대화 영역이 줄었다
+    observer.run()
+    expect(el.scrollTop).toBe(2000) // 브라우저는 끝(1600)으로 맞춘다
+
+    el.scrollTop = 300
+    await log.trigger('scroll')
+    clientHeight = 300
+    observer.run()
+    expect(el.scrollTop).toBe(300)
+
+    w.unmount()
+    wrapper = null
+    expect(observer.disconnect).toHaveBeenCalled()
+  })
+})
+
 describe('ChatRoomView 모바일 전체 화면', () => {
   let media
   const realMatchMedia = window.matchMedia
@@ -479,7 +535,7 @@ describe('ChatRoomView 모바일 전체 화면', () => {
     const listeners = new Set()
     const mql = {
       matches,
-      media: '(max-width: 640px)',
+      media: FULLSCREEN_QUERY,
       addEventListener: (_type, fn) => listeners.add(fn),
       removeEventListener: (_type, fn) => listeners.delete(fn),
     }
@@ -510,11 +566,16 @@ describe('ChatRoomView 모바일 전체 화면', () => {
     window.matchMedia = realMatchMedia
   })
 
-  it('640px 이하에서 대화방이 열려 있으면 헤더·푸터에 inert를 주고, 폭이 바뀌거나 떠나면 되돌린다', async () => {
+  it('화면을 덮는 조건은 좁은 화면과 가로로 눕힌 휴대폰이다', () => {
+    // ChatRoomView.vue의 전체 화면 @media와 같아야 한다
+    expect(FULLSCREEN_QUERY).toBe('(max-width: 640px), (max-height: 500px)')
+  })
+
+  it('화면을 덮는 크기에서 대화방이 열려 있으면 헤더·푸터에 inert를 주고, 폭이 바뀌거나 떠나면 되돌린다', async () => {
     media = mockMedia(true)
     vi.mocked(getMessages).mockResolvedValueOnce(page([msg(1)]))
     const w = await mountRoom()
-    expect(window.matchMedia).toHaveBeenCalledWith('(max-width: 640px)')
+    expect(window.matchMedia).toHaveBeenCalledWith(FULLSCREEN_QUERY)
     expect(header.hasAttribute('inert')).toBe(true)
     expect(footer.hasAttribute('inert')).toBe(true)
 

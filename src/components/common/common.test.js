@@ -145,6 +145,26 @@ describe('ConfirmDialog', () => {
     expect(w.emitted('update:open')).toEqual([[false]])
   })
 
+  it('누른 곳과 뗀 곳이 모두 바깥일 때만 닫는다', async () => {
+    const w = mountDialog()
+    await flushPromises()
+    const outside = w.find('dialog')
+    const inside = w.find('.confirm-dialog__title')
+    // 누른 곳과 뗀 곳이 다르면 브라우저는 click을 공통 조상(dialog)에 보낸다
+    const press = async (from, to) => {
+      await from.trigger('mousedown')
+      await to.trigger('mouseup')
+      await (from === to ? to : outside).trigger('click')
+    }
+    await press(inside, outside)
+    await press(outside, inside)
+    await press(inside, inside)
+    expect(w.emitted('cancel')).toBeUndefined()
+    await press(outside, outside)
+    expect(w.emitted('cancel')).toHaveLength(1)
+    expect(w.emitted('update:open')).toEqual([[false]])
+  })
+
   it('부모가 open을 false로 바꿔 닫으면 이벤트를 다시 내보내지 않는다', async () => {
     const w = mountDialog()
     await flushPromises()

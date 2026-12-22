@@ -3,6 +3,7 @@
 import { computed, reactive, watch } from 'vue'
 import { formatDate, parseLocalDateTime } from '@/utils/format'
 import { extractFirstUrl, stripHtml } from '@/utils/text'
+import { phoneParts } from './phone'
 
 const props = defineProps({
   /** TourSpot */
@@ -13,14 +14,10 @@ const props = defineProps({
 const LONG_TEXT = 120
 const LONG_LINES = 4
 
-// 첫 번호만 링크로 만든다. "(02)123-4567"처럼 괄호 안 지역번호도 살리고, 숫자와 맨 앞 +만 남긴다.
-// 쉼표·슬래시·물결 등으로 이어진 다음 번호, 번호 뒤 "(내선 2)" 같은 글은 포함하지 않는다.
-function telHref(text) {
-  const m = /\+?\(?\d[\d\s().-]*\d/.exec(text)
-  if (!m) return ''
-  const digits = m[0].replace(/\D/g, '')
-  if (digits.length < 3) return ''
-  return `tel:${m[0].startsWith('+') ? '+' : ''}${digits}`
+/** 걸 수 있는 번호가 있으면 번호와 글자로 나눈 목록, 없으면 null */
+function phonesIn(text) {
+  const parts = phoneParts(text)
+  return parts.some((part) => part.href) ? parts : null
 }
 
 const period = computed(() => {
@@ -42,12 +39,12 @@ const rows = computed(() => {
   if (address) list.push({ label: '주소', value: address })
   for (const { label, value } of spot.usage?.items || []) {
     const long = value.length > LONG_TEXT || value.split('\n').length > LONG_LINES
-    list.push({ label, value, long, href: label === '문의' ? telHref(value) : '' })
+    list.push({ label, value, long, phones: label === '문의' ? phonesIn(value) : null })
   }
   const tel = stripHtml(spot.tel)
   // 문의 줄에 같은 번호가 있으면 되풀이하지 않는다
   if (tel && !list.some((row) => row.label === '문의' && row.value.includes(tel))) {
-    list.push({ label: '전화', value: tel, href: telHref(tel) })
+    list.push({ label: '전화', value: tel, phones: phonesIn(tel) })
   }
   const homepage = extractFirstUrl(spot.homepage)
   if (homepage) {
@@ -78,7 +75,12 @@ function toggle(label) {
           <a v-if="row.external" :href="row.href" target="_blank" rel="noopener noreferrer" class="usage__link">
             {{ row.value }}<span class="sr-only"> (새 창)</span>
           </a>
-          <a v-else-if="row.href" :href="row.href" class="usage__link">{{ row.value }}</a>
+          <span v-else-if="row.phones" class="usage__value">
+            <template v-for="(part, i) in row.phones" :key="i">
+              <a v-if="part.href" :href="part.href" class="usage__link">{{ part.text }}</a>
+              <template v-else>{{ part.text }}</template>
+            </template>
+          </span>
           <span v-else :class="['usage__value', { 'usage__value--closed': row.long && !opened.has(row.label) }]">{{
             row.value
           }}</span>

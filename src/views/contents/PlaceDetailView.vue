@@ -1,6 +1,5 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { getTourSpot } from '@/api/tourSpots'
 import { contentTypeName } from '@/utils/contentTypes'
 import { naverLinks, naverQuery } from '@/utils/naver'
@@ -18,6 +17,7 @@ import { isSpotOpened, rememberOpenedSpot } from '@/components/contents/openedSp
 import { useSpotGuide } from '@/components/contents/useSpotGuide'
 import MapView from '@/components/map/MapView.vue'
 import { isValidLatLng } from '@/components/map/geo'
+import { useBackToList } from '@/components/contents/backToList'
 import { useLoader } from '@/components/mypage/useLoader'
 import { useAuthStore } from '@/stores/auth'
 
@@ -25,7 +25,7 @@ const props = defineProps({
   spotId: { type: String, required: true },
 })
 
-const router = useRouter()
+const goBack = useBackToList('/explore')
 const auth = useAuthStore()
 
 // 응답이 어느 장소의 것인지 함께 보관한다(주소의 spotId가 바뀌는 경우)
@@ -119,11 +119,6 @@ const marker = computed(() => {
 const markers = computed(() => (marker.value ? [marker.value] : []))
 
 const courseLink = computed(() => ({ path: '/courses/new', query: { spotId: props.spotId } }))
-
-function goBack() {
-  if (typeof window !== 'undefined' && window.history.state?.back) router.back()
-  else router.push('/explore')
-}
 
 // 탭 제목을 장소 이름으로 맞춘다(라우터가 이동 때 넣는 기본 제목을 덮어쓴다)
 watch(

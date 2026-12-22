@@ -12,6 +12,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import PaginationNav from '@/components/contents/PaginationNav.vue'
 import RegionSelect from '@/components/contents/RegionSelect.vue'
 import { sameQuery } from '@/components/contents/exploreQuery'
+import { useScrollAfterPaging } from '@/components/contents/useScrollAfterPaging'
 import GuideCard from '@/components/guides/GuideCard.vue'
 import { PAGE_MAX, STATUS_OPTIONS, parseGuideQuery, toGuideParams, toGuideQuery } from '@/components/guides/guideModel'
 import { useLoader } from '@/components/mypage/useLoader'
@@ -42,10 +43,23 @@ function update(patch, { replace = false } = {}) {
   return replace ? router.replace(location) : router.push(location)
 }
 
+async function reset() {
+  await router.push(ownPath)
+  await nextTick()
+  // 누른 버튼이 사라져 잃은 포커스를 결과 제목으로 옮긴다
+  heading.value?.focus({ preventScroll: true })
+}
+
+const scrollWhenLoaded = useScrollAfterPaging({
+  loading: loader.loading,
+  key,
+  scroll: () => heading.value?.scrollIntoView?.({ block: 'start' }),
+})
+
 async function onPage(page) {
+  scrollWhenLoaded(JSON.stringify({ ...state.value, page }))
   await update({ page })
   await nextTick()
-  heading.value?.scrollIntoView?.({ block: 'start' })
   heading.value?.focus({ preventScroll: true })
 }
 
@@ -107,7 +121,7 @@ watch(result, (r) => {
           :message="filtered ? '이 조건에 맞는 투어가 없어요.' : '아직 열린 투어가 없어요.'"
           :description="filtered ? '지역이나 모집 상태를 바꿔 보세요.' : '현지인 인증을 했다면 첫 투어를 열어 보세요.'"
           :action-label="filtered ? '조건 초기화' : ''"
-          @action="router.push(ownPath)"
+          @action="reset"
         />
         <ul v-else class="guides__grid">
           <li v-for="item in items" :key="item.recruitId"><GuideCard :item="item" /></li>

@@ -7,7 +7,7 @@ import { moveItem } from '@/components/courses/courseModel'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import PostPhoto from './PostPhoto.vue'
-import { MAX_PHOTOS, PHOTO_ACCEPT, photoProblem } from './postModel'
+import { MAX_PHOTOS, PHOTO_ACCEPT, newPhotoKey, photoProblem } from './postModel'
 
 const props = defineProps({
   /** v-model. [{ key, fileId: string|null, file: File|null, preview: string|null }] */
@@ -22,7 +22,6 @@ const addButton = ref(null)
 const problems = ref([])
 const announcement = ref('')
 const buttons = new Map()
-let nextKey = 1
 
 function setButton(key, kind, button) {
   if (button) buttons.set(`${key}:${kind}`, button.$el)
@@ -46,7 +45,7 @@ function onFiles(event) {
       problems.value.push(`사진은 ${MAX_PHOTOS}장까지 올릴 수 있어요.`)
       break
     } else {
-      next.push({ key: `new-${nextKey++}`, fileId: null, file, preview: URL.createObjectURL(file) })
+      next.push({ key: newPhotoKey(), fileId: null, file, preview: URL.createObjectURL(file) })
     }
   }
   const added = next.length - props.modelValue.length

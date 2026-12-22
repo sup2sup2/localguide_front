@@ -315,23 +315,11 @@ describe('PlaceDetailView', () => {
     expect(w.find('h1').text()).toBe('경복궁')
   })
 
-  it('목록으로: 앱 안에서 왔으면 뒤로, 바로 들어왔으면 /explore로', async () => {
+  it('목록으로: 바로 들어왔으면 /explore로 간다', async () => {
     const { w, router } = await mountAt('/places/7')
     const back = () => w.findAll('button').find((b) => b.text() === '목록으로')
     await back().trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/explore')
-    wrapper.unmount()
-
-    // 웹 history에서는 vue-router가 history.state.back에 이전 주소를 남긴다
-    const second = await mountAt('/places/7')
-    const spy = vi.spyOn(second.router, 'back').mockImplementation(() => {})
-    window.history.replaceState({ back: '/explore?sort=title' }, '')
-    try {
-      await second.w.findAll('button').find((b) => b.text() === '목록으로').trigger('click')
-      expect(spy).toHaveBeenCalledTimes(1)
-    } finally {
-      window.history.replaceState(null, '')
-    }
   })
 })

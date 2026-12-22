@@ -29,6 +29,14 @@ export function photoProblem(file) {
   return ''
 }
 
+let photoCount = 0
+
+/** 새로 고른 사진의 key. 사진 고르기 화면이 다시 만들어져도 겹치지 않는다. */
+export function newPhotoKey() {
+  photoCount += 1
+  return `new-${photoCount}`
+}
+
 /** 검색 결과나 저장된 글의 장소에서 요청에 보낼 값만 남긴다. */
 export function toPostPlace(place) {
   if (!place) return null

@@ -24,6 +24,7 @@ import {
   toContentParams,
   toExploreQuery,
 } from '@/components/contents/exploreQuery'
+import { useScrollAfterPaging } from '@/components/contents/useScrollAfterPaging'
 import { useLoader } from '@/components/mypage/useLoader'
 
 // 조건을 초기화하라고 안내할 오류(조건 자체가 잘못됨)
@@ -78,8 +79,11 @@ function update(patch, { replace = false } = {}) {
   return replace ? router.replace(location) : router.push(location)
 }
 
-function reset() {
-  return router.push({ path: ownPath })
+async function reset() {
+  await router.push({ path: ownPath })
+  await nextTick()
+  // 누른 버튼이 사라져 잃은 포커스를 결과 제목으로 옮긴다
+  resultsHeading.value?.focus({ preventScroll: true })
 }
 
 function onRegion(value, opts) {
@@ -90,10 +94,17 @@ function prefersReducedMotion() {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 }
 
+const scrollWhenLoaded = useScrollAfterPaging({
+  loading,
+  key: currentKey,
+  scroll: () =>
+    resultsSection.value?.scrollIntoView?.({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }),
+})
+
 async function onPage(p) {
+  scrollWhenLoaded(JSON.stringify(toContentParams({ ...state.value, page: p })))
   await update({ page: p })
   await nextTick()
-  resultsSection.value?.scrollIntoView?.({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
   resultsHeading.value?.focus({ preventScroll: true })
 }
 

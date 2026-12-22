@@ -25,17 +25,21 @@ const maxText = COMMENT_MAX.toLocaleString('ko-KR')
 
 const field = ref(null)
 const content = ref('')
-const problem = ref('')
+const submitted = ref(false)
 const error = ref(null)
 const sending = ref(false)
 const length = computed(() => textLength(content.value.trim()))
+// 한 번 보내 본 뒤에는 고칠 때마다 다시 검사한다
+const problem = computed(() => {
+  if (!submitted.value) return ''
+  if (!length.value) return '내용을 입력해 주세요.'
+  return length.value > COMMENT_MAX ? `${maxText}자까지 쓸 수 있어요.` : ''
+})
 
 async function onSubmit() {
   if (sending.value) return
   error.value = null
-  problem.value = ''
-  if (!length.value) problem.value = '내용을 입력해 주세요.'
-  else if (length.value > COMMENT_MAX) problem.value = `${maxText}자까지 쓸 수 있어요.`
+  submitted.value = true
   if (problem.value) {
     field.value?.focus()
     return
@@ -44,6 +48,7 @@ async function onSubmit() {
   try {
     await props.submit(content.value.trim())
     content.value = ''
+    submitted.value = false
   } catch (e) {
     error.value = e
   } finally {

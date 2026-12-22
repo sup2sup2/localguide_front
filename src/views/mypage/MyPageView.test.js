@@ -107,6 +107,7 @@ describe('MyPageView', () => {
     const course = w.find('.course')
     expect(course.attributes('href')).toBe('/courses/5')
     expect(course.text()).toContain('부암동 아침 산책')
+    expect(course.find('.course__route').text()).toBe('부암동 주민센터에서 → 능금나무길 빵집까지')
     expect(course.text()).toContain('경유지 2곳')
     expect(course.text()).toContain('35분')
 
