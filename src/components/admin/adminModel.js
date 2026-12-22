@@ -52,7 +52,7 @@ export function parseUserQuery(query = {}) {
   }
 }
 
-/** postId는 댓글 탭에서 고른 추천 글이다. */
+/** postId는 댓글 탭에서 고른 추천 글이다. 개발용 샘플 글은 번호가 음수다. */
 export function parseContentQuery(query = {}) {
   const tab = first(query.tab)
   const validTab = Object.hasOwn(CONTENT_LABELS, tab) ? tab : 'post'
@@ -60,7 +60,7 @@ export function parseContentQuery(query = {}) {
   return {
     tab: validTab,
     keyword: validTab === 'recruit' ? '' : clipKeyword(first(query.keyword)), // 모집 글 목록에는 검색이 없다
-    postId: validTab === 'comment' && /^\d{1,19}$/.test(postId) ? postId : '',
+    postId: validTab === 'comment' && /^-?\d{1,19}$/.test(postId) ? postId : '',
     page: parsePage(query.page),
   }
 }

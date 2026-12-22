@@ -72,7 +72,7 @@ src/
                   paymentModel.js(참가비 상태 계산, 결제 결과 주소 읽기, 정산 합계)
     map/          MapView(공용 Leaflet 지도), geo.js(좌표 검사, [lng, lat] → [lat, lng] 변환)
     admin/        AdminSummary(요약 카드), AdminComments(글별 댓글), usePagedQuery.js(목록 ↔ URL 쿼리),
-                  hiddenRecords.js(이 브라우저에서 숨긴 항목), contentActions.js(숨김·복구·삭제)
+                  useHiddenList.js(숨긴 항목 목록), contentActions.js(숨김·복구·삭제)
   views/          화면(기능별 폴더)
   utils/          format.js(거리·시간·날짜), contentTypes.js(유형 8개), text.js(HTML 제거)
   styles/         tokens.css(디자인 토큰), base.css(리셋·타이포·공통 유틸)
@@ -133,7 +133,7 @@ src/
 
 - 내 정보와 토큰에 권한이 없어 `GET /admin/users?page=1&size=1`이 403인지로 관리자 여부를 판별한다(`src/stores/admin.js`).
   화면 제한은 편의이고 실제 권한은 서버가 검사한다. 관리자에게는 마이페이지에 들어가는 버튼이 보인다.
-- 숨긴 글을 조회하는 API가 없다. 이 화면에서 숨긴 항목만 관리자별로 localStorage에 기록해 복구할 수 있고,
-  다른 브라우저나 다른 관리자가 숨긴 항목은 보이지 않는다. 요청 전에 "확인 필요"로 먼저 적고 응답을 받으면 확정한다.
+- 숨긴 항목은 `GET /admin/contents/{contentType}/hidden`으로 탭 종류별로 불러와 복구한다. 다른 관리자가 숨긴 항목도 보인다.
+  순서는 ID 내림차순이고, 숨긴 시각과 숨긴 관리자는 응답에 없다. 이 목록의 쪽 번호는 URL에 두지 않는다.
 - 숨김 API는 토글이라 다시 보내면 되돌아간다. 자동 재시도하지 않고, 상태는 응답의 `hidden`으로 정한다.
 - 전체 댓글 목록 API가 없어 추천 글을 골라 그 글의 댓글을 관리한다.

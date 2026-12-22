@@ -1,10 +1,9 @@
 <script setup>
 // 추천 글·모집 글·댓글의 숨김, 복구, 삭제.
-// 관리자용 목록 API가 없어 공개 목록을 쓰므로, 숨긴 항목은 이 브라우저의 기록으로만 다시 찾을 수 있다.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+// 위는 공개 목록이라 숨긴 항목이 빠지고, 숨긴 항목은 아래의 관리자용 목록에서 복구한다.
+import { computed, nextTick, ref, watch } from 'vue'
 import { getRecruitsForAdmin } from '@/api/admin'
 import { getContents } from '@/api/contents'
-import { useAuthStore } from '@/stores/auth'
 import { formatDate, formatDateTime } from '@/utils/format'
 import AdminComments from '@/components/admin/AdminComments.vue'
 import AdminConfirm from '@/components/admin/AdminConfirm.vue'
@@ -18,15 +17,15 @@ import {
   labelOf,
   parseContentQuery,
 } from '@/components/admin/adminModel'
-import { changeHidden, forgetRecord, removeContent } from '@/components/admin/contentActions'
-import { canSaveRecords, hiddenRecordsKey, readHiddenRecords } from '@/components/admin/hiddenRecords'
+import { changeHidden, removeContent } from '@/components/admin/contentActions'
 import { useAdminAction } from '@/components/admin/useAdminAction'
+import { useHiddenList } from '@/components/admin/useHiddenList'
 import { usePagedQuery } from '@/components/admin/usePagedQuery'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ChipGroup from '@/components/common/ChipGroup.vue'
 import { KEYWORD_MAX, clipKeyword } from '@/components/contents/exploreQuery'
 
-function deleteLines({ type, parentId }) {
+function deleteLines({ type, parentId, fromHidden }) {
   if (type === 'post') return ['사진, 댓글, 좋아요도 함께 지워지고, 되돌릴 수 없어요.']
   if (type === 'recruit') {
     return [
@@ -34,6 +33,8 @@ function deleteLines({ type, parentId }) {
       '참여 신청도 함께 지워지고, 되돌릴 수 없어요.',
     ]
   }
+  // 숨긴 목록의 댓글은 대댓글인지 알 수 없다
+  if (fromHidden) return ['달린 대댓글이 있으면 함께 지워지고, 되돌릴 수 없어요.']
   return [parentId ? '지우면 되돌릴 수 없어요.' : '달린 대댓글도 함께 지워지고, 되돌릴 수 없어요.']
 }
 
@@ -42,14 +43,12 @@ function hideLines({ type, parentId }) {
     type === 'comment' && !parentId
       ? '쓴 사람 말고는 볼 수 없게 되고, 달린 대댓글도 다른 사람에게 보이지 않아요.'
       : '쓴 사람 말고는 볼 수 없게 돼요.',
-    canSaveRecords()
-      ? '아래 "이 브라우저에서 숨긴 항목"에서 복구할 수 있어요.'
-      : '지금 이 브라우저에는 숨긴 기록을 저장할 수 없어요. 숨긴 뒤 새로고침하거나 창을 닫으면 이 화면에서 복구할 길이 없어요.',
+    `아래 "숨긴 ${CONTENT_LABELS[type]}"에서 복구할 수 있어요.`,
   ]
 }
 
-const auth = useAuthStore()
 const heading = ref(null)
+const hiddenHeading = ref(null)
 const commentPanel = ref(null)
 
 const list = usePagedQuery({
@@ -60,6 +59,7 @@ const list = usePagedQuery({
 })
 const { state, items } = list
 const tab = computed(() => state.value.tab)
+const hiddenList = useHiddenList(tab)
 
 const keyword = ref('')
 watch(
@@ -70,28 +70,10 @@ watch(
   { immediate: true },
 )
 
-// ---- 이 브라우저에서 숨긴 항목 ----
-const adminId = computed(() => auth.user?.userId ?? '')
-const records = ref([])
-function loadRecords() {
-  records.value = readHiddenRecords(adminId.value)
-}
-watch(adminId, loadRecords, { immediate: true })
-
-// 다른 탭에서 숨기거나 복구한 내용을 맞춘다(key가 null이면 저장소 전체가 지워진 것)
-function onStorage(e) {
-  if (e.key === null || e.key === hiddenRecordsKey(adminId.value)) loadRecords()
-}
-onMounted(() => window.addEventListener('storage', onStorage))
-onBeforeUnmount(() => window.removeEventListener('storage', onStorage))
-
 // ---- 작업 ----
 const action = useAdminAction({
   heading,
-  reload: () => {
-    loadRecords()
-    return Promise.all([list.reload(), commentPanel.value?.reload()])
-  },
+  reload: () => Promise.all([list.reload(), commentPanel.value?.reload(), hiddenList.reload()]),
 })
 watch(tab, () => {
   action.clearNotice()
@@ -102,69 +84,59 @@ const targetOf = (item) =>
     ? { type: 'recruit', id: item.recruitId, title: item.title }
     : { type: 'post', id: item.id, title: item.title }
 
-function commentTarget(c) {
-  const text = Array.from(c.content.replace(/\s+/g, ' ').trim())
-  return {
-    type: 'comment',
-    id: c.commentId,
-    title: text.length > 40 ? `${text.slice(0, 40).join('')}…` : text.join(''),
-    postId: state.value.postId,
-    ...(c.parentCommentId && { parentId: c.parentCommentId }),
-  }
+function excerpt(content) {
+  const text = Array.from((content ?? '').replace(/\s+/g, ' ').trim())
+  return text.length > 40 ? `${text.slice(0, 40).join('')}…` : text.join('')
 }
+
+const commentTarget = (c) => ({
+  type: 'comment',
+  id: c.commentId,
+  title: excerpt(c.content),
+  parentId: c.parentCommentId,
+})
+
+const hiddenRows = computed(() =>
+  hiddenList.items.value.map((h) => ({
+    type: h.contentType,
+    id: h.id,
+    title: h.contentType === 'comment' ? excerpt(h.content) : h.title,
+    fromHidden: true,
+    authorNickname: h.authorNickname,
+    createdAt: h.createdAt,
+  })),
+)
 
 const subjectOf = (target) => `${CONTENT_LABELS[target.type]} "${target.title || target.id}"`
 
 function askHide(target) {
-  const owner = adminId.value
   action.ask({
     subject: subjectOf(target),
     title: `이 ${CONTENT_LABELS[target.type]}을 숨길까요?`,
     lines: [target.title, ...hideLines(target)],
     confirmLabel: '숨기기',
-    run: () => changeHidden(owner, target, true),
+    run: () => changeHidden(target, true),
   })
 }
 
 function askRestore(target) {
-  const owner = adminId.value
-  const warning = target.uncertain
-    ? '실제로 숨겨졌는지 확인되지 않은 항목이에요. 숨겨지지 않았다면 이 요청으로 숨겨져요.'
-    : '다른 관리자가 이미 복구했다면 이 요청으로 다시 숨겨질 수 있어요.'
   action.ask({
     subject: subjectOf(target),
     title: `이 ${CONTENT_LABELS[target.type]}을 복구할까요?`,
-    lines: [target.title, warning],
+    lines: [target.title, '다른 관리자가 이미 복구했다면 이 요청으로 다시 숨겨질 수 있어요.'],
     confirmLabel: '복구',
-    run: () => changeHidden(owner, target, false),
+    run: () => changeHidden(target, false),
   })
 }
 
 function askDelete(target) {
-  const owner = adminId.value
   action.ask({
     subject: subjectOf(target),
     title: `이 ${CONTENT_LABELS[target.type]}을 삭제할까요?`,
     lines: [target.title, ...deleteLines(target)],
     confirmLabel: '삭제',
     danger: true,
-    run: () => removeContent(owner, target),
-  })
-}
-
-function askForget(target) {
-  const owner = adminId.value
-  action.ask({
-    subject: subjectOf(target),
-    title: '이 기록만 지울까요?',
-    lines: [
-      target.title,
-      '숨김 상태는 바꾸지 않고 이 목록에서만 빼요.',
-      '아직 숨겨진 상태라면 이 화면에서 복구할 길을 잃어요. 공개 목록에 보이는지 먼저 확인해 주세요.',
-    ],
-    confirmLabel: '기록만 지우기',
-    danger: true,
-    run: async () => forgetRecord(owner, target),
+    run: () => removeContent(target),
   })
 }
 
@@ -317,48 +289,43 @@ function onCommentToggle(c) {
     </div>
 
     <section class="hidden-items" aria-labelledby="admin-hidden-title">
-      <h3 id="admin-hidden-title">이 브라우저에서 숨긴 항목</h3>
-      <p class="muted">다른 브라우저나 다른 관리자가 숨긴 항목은 여기에 보이지 않아요.</p>
-      <ul v-if="records.length" class="rows" role="list">
-        <AdminRow v-for="r in records" :key="`${r.type}-${r.id}`">
-          <template #head>
-            <span class="tag tag--tour">{{ CONTENT_LABELS[r.type] }}</span>
-            {{ r.title || `번호 ${r.id}` }}
-            <span v-if="r.uncertain" class="tag tag--local">숨김 여부 확인 필요</span>
-          </template>
-          <span>{{ formatDateTime(r.hiddenAt) }}에 {{ r.uncertain ? '요청함' : '숨김' }}</span>
-          <template #actions>
-            <BaseButton
-              variant="secondary"
-              size="sm"
-              :disabled="action.blocked.value"
-              :aria-label="`${CONTENT_LABELS[r.type]} ${r.title} 복구`"
-              @click="askRestore(r)"
-            >
-              복구
-            </BaseButton>
-            <BaseButton
-              variant="danger"
-              size="sm"
-              :disabled="action.blocked.value"
-              :aria-label="`${CONTENT_LABELS[r.type]} ${r.title} 삭제`"
-              @click="askDelete(r)"
-            >
-              삭제
-            </BaseButton>
-            <BaseButton
-              variant="ghost"
-              size="sm"
-              :disabled="action.blocked.value"
-              :aria-label="`${CONTENT_LABELS[r.type]} ${r.title} 기록만 지우기`"
-              @click="askForget(r)"
-            >
-              기록만 지우기
-            </BaseButton>
-          </template>
-        </AdminRow>
-      </ul>
-      <p v-else class="hidden-items__empty">숨긴 항목이 없어요.</p>
+      <h3 id="admin-hidden-title" ref="hiddenHeading" tabindex="-1">숨긴 {{ CONTENT_LABELS[tab] }}</h3>
+      <p class="muted">다른 관리자가 숨긴 항목도 보여요.</p>
+      <AdminListState
+        class="hidden-items__list"
+        :list="hiddenList"
+        :empty-message="`숨긴 ${CONTENT_LABELS[tab]}이 없어요.`"
+        :pager-label="`숨긴 ${CONTENT_LABELS[tab]} 쪽 이동`"
+        @paged="hiddenHeading?.focus()"
+      >
+        <ul class="rows" role="list">
+          <AdminRow v-for="r in hiddenRows" :key="`${r.type}-${r.id}`">
+            <template #head>{{ r.title || `번호 ${r.id}` }}</template>
+            <span>{{ r.authorNickname }}</span>
+            <span>{{ formatDate(r.createdAt) }} 작성</span>
+            <template #actions>
+              <BaseButton
+                variant="secondary"
+                size="sm"
+                :disabled="action.blocked.value"
+                :aria-label="`숨긴 ${CONTENT_LABELS[r.type]} ${r.title || r.id} 복구`"
+                @click="askRestore(r)"
+              >
+                복구
+              </BaseButton>
+              <BaseButton
+                variant="danger"
+                size="sm"
+                :disabled="action.blocked.value"
+                :aria-label="`숨긴 ${CONTENT_LABELS[r.type]} ${r.title || r.id} 삭제`"
+                @click="askDelete(r)"
+              >
+                삭제
+              </BaseButton>
+            </template>
+          </AdminRow>
+        </ul>
+      </AdminListState>
     </section>
 
     <AdminConfirm :action="action" />
@@ -396,7 +363,7 @@ function onCommentToggle(c) {
   margin-top: 48px;
 }
 
-.hidden-items__empty {
+.hidden-items__list {
   margin-top: 12px;
 }
 </style>
