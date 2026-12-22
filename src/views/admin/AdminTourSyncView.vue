@@ -1,0 +1,170 @@
+<script setup>
+import { computed, nextTick, ref, watch } from 'vue'
+import { getTourSyncLogs } from '@/api/admin'
+import { useAdminStore } from '@/stores/admin'
+import AdminListState from '@/components/admin/AdminListState.vue'
+import AdminNotice from '@/components/admin/AdminNotice.vue'
+import {
+  SYNC_STATUS_LABELS,
+  SYNC_TYPE_LABELS,
+  formatCount,
+  formatSyncPeriod,
+  formatTargetDate,
+  labelOf,
+  parsePage,
+  syncNotice,
+} from '@/components/admin/adminModel'
+import { usePagedQuery } from '@/components/admin/usePagedQuery'
+import BaseButton from '@/components/common/BaseButton.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+
+const admin = useAdminStore()
+const heading = ref(null)
+const list = usePagedQuery({ parse: (query) => ({ page: parsePage(query.page) }), fetch: getTourSyncLogs })
+const { items } = list
+const notice = computed(() => syncNotice(admin.syncOutcome))
+const confirmOpen = ref(false)
+
+const statusBox = ref(null)
+
+async function run() {
+  confirmOpen.value = false // 오래 걸리므로 창은 닫고 버튼에 진행 중을 보인다
+  admin.runSync()
+  // 시작 버튼은 실행 중에 꺼져 포커스를 잃으므로 진행 상태로 옮긴다
+  await nextTick()
+  statusBox.value?.focus()
+}
+
+watch(
+  () => admin.syncRunning,
+  (running) => {
+    if (running || !admin.isAdmin) return
+    if (document.activeElement === statusBox.value) heading.value?.focus() // 진행 문구가 비워진다
+    list.reload()
+  },
+)
+</script>
+
+<template>
+  <section class="section" aria-labelledby="admin-sync-title">
+    <div class="section__head">
+      <h2 id="admin-sync-title" ref="heading" tabindex="-1">TourAPI 동기화</h2>
+      <div class="section__actions">
+        <BaseButton variant="secondary" size="sm" @click="list.reload">이력 새로고침</BaseButton>
+        <BaseButton size="sm" :loading="admin.syncRunning" @click="confirmOpen = true">
+          {{ admin.syncRunning ? '동기화하는 중' : '지금 동기화' }}
+        </BaseButton>
+      </div>
+    </div>
+    <p class="muted">서버에 정해 둔 시각에 자동으로도 실행돼요.</p>
+    <!-- 알림 영역은 항상 두고 내용만 바꿔야 보조기기가 읽는다 -->
+    <p ref="statusBox" class="muted" role="status" tabindex="-1">
+      <template v-if="admin.syncRunning">동기화하고 있어요. 몇 분 걸릴 수 있고, 다른 관리 화면을 봐도 계속돼요.</template>
+    </p>
+
+    <AdminNotice :notice="notice" />
+
+    <AdminListState class="section__list" :list="list" empty-message="동기화 이력이 없어요." @paged="heading?.focus()">
+      <!-- 좁은 화면에서는 표만 가로로 넘긴다. 키보드로도 넘길 수 있게 포커스를 받는다 -->
+      <div class="scroll" role="region" aria-label="동기화 이력 표" tabindex="0">
+        <table class="logs">
+          <thead>
+            <tr>
+              <th scope="col">유형</th>
+              <th scope="col">기준일</th>
+              <th scope="col">신규 / 수정 / 비노출</th>
+              <th scope="col">상태</th>
+              <th scope="col">시작 ~ 종료</th>
+              <th scope="col">오류·참고 메시지</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="log in items" :key="log.syncId">
+              <td>{{ labelOf(SYNC_TYPE_LABELS, log.syncType) }}</td>
+              <td>{{ formatTargetDate(log.targetDate) }}</td>
+              <td>
+                {{ formatCount(log.insertedCount) }} / {{ formatCount(log.updatedCount) }} /
+                {{ formatCount(log.hiddenCount) }}
+              </td>
+              <td>
+                <span :class="['status', { 'status--failed': log.status === 'FAILED' }]">
+                  {{ labelOf(SYNC_STATUS_LABELS, log.status) }}
+                </span>
+              </td>
+              <td>{{ formatSyncPeriod(log) }}</td>
+              <td class="logs__message">{{ log.errorMessage || '없음' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </AdminListState>
+
+    <ConfirmDialog
+      v-model:open="confirmOpen"
+      title="지금 동기화할까요?"
+      message="마지막 동기화 뒤에 바뀐 관광 정보를 받아 반영해요. 끝날 때까지 몇 분 걸릴 수 있어요."
+      confirm-label="동기화 시작"
+      @confirm="run"
+    />
+  </section>
+</template>
+
+<style scoped>
+.section {
+  margin-top: 36px;
+}
+
+.section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.section__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.section__list {
+  margin-top: 16px;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.logs {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  font-size: var(--fs-sub);
+}
+
+.logs th,
+.logs td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--c-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.logs th {
+  background: var(--c-sage);
+  white-space: nowrap;
+}
+
+.logs__message {
+  max-width: 260px;
+}
+
+.status {
+  font-weight: 700;
+}
+
+.status--failed {
+  color: var(--c-error);
+}
+</style>

@@ -55,9 +55,9 @@ vite 8만 보면 `^20.19.0 || >=22.12.0`이지만, 테스트 도구(jsdom 31, vi
 src/
   api/            axios 인스턴스(http.js), 토큰 저장소(token.js), 탭 간 락(lock.js),
                   에러 문구(errors.js), 기능별 API 함수(auth, users, regions, contents,
-                  tourSpots, localPosts, courses, verification, chat, files)
+                  tourSpots, localPosts, courses, verification, chat, files, admin)
   assets/         logo.svg(헤더·푸터 로고). 브라우저 탭 아이콘은 public/favicon.svg
-  stores/         auth.js(로그인 상태), chatBadge.js(채팅 안 읽음 수)
+  stores/         auth.js(로그인 상태), admin.js(관리자 여부, 진행 중인 관리 작업, 수동 동기화), chatBadge.js(채팅 안 읽음 수)
   router/         라우트 표, 회원 전용 가드, 제목·스크롤 처리
   components/
     layout/       AppHeader, AppFooter
@@ -67,6 +67,8 @@ src/
     posts/        PostGallery·PostPhoto(글 사진), PostLikeButton, PostComments·CommentForm·CommentItem,
                   PostPhotoPicker(사진 고르기), postModel.js(글자 수·사진 제한, 요청 본문)
     map/          MapView(공용 Leaflet 지도), geo.js(좌표 검사, [lng, lat] → [lat, lng] 변환)
+    admin/        AdminSummary(요약 카드), AdminComments(글별 댓글), usePagedQuery.js(목록 ↔ URL 쿼리),
+                  hiddenRecords.js(이 브라우저에서 숨긴 항목), contentActions.js(숨김·복구·삭제)
   views/          화면(기능별 폴더)
   utils/          format.js(거리·시간·날짜), contentTypes.js(유형 8개), text.js(HTML 제거)
   styles/         tokens.css(디자인 토큰), base.css(리셋·타이포·공통 유틸)
@@ -85,6 +87,7 @@ src/
 | mypage | `src/views/mypage/` | `/me`, `/me/verification`, `/me/withdraw` |
 | courses | `src/views/courses/` | `/courses`, `/courses/new`, `/courses/:courseId`, `/courses/:courseId/edit` |
 | chat | `src/views/chat/` | `/chat`, `/chat/:roomId` |
+| admin | `src/views/admin/` | `/admin/users`, `/admin/contents`, `/admin/tour-sync` |
 
 ## API 사용 메모
 
@@ -111,3 +114,12 @@ src/
   코스 편집 화면은 이 쿼리를 받으면 `getTourSpot(spotId)` → `tourSpotToStop()`으로 경유지에 넣는다.
 - 둘러보기(`/explore`) 조건은 URL 쿼리 `source`, `sidoCode`, `sigunguCode`, `contentTypeId`, `keyword`, `sort`, `page`로 주고받는다.
   기본값(`ALL`, `latest`, 1쪽 등)은 쿼리에서 뺀다.
+
+## 관리자 화면과 지금 API의 한계
+
+- 내 정보와 토큰에 권한이 없어 `GET /admin/users?page=1&size=1`이 403인지로 관리자 여부를 판별한다(`src/stores/admin.js`).
+  화면 제한은 편의이고 실제 권한은 서버가 검사한다. 관리자에게는 마이페이지에 들어가는 버튼이 보인다.
+- 숨긴 글을 조회하는 API가 없다. 이 화면에서 숨긴 항목만 관리자별로 localStorage에 기록해 복구할 수 있고,
+  다른 브라우저나 다른 관리자가 숨긴 항목은 보이지 않는다. 요청 전에 "확인 필요"로 먼저 적고 응답을 받으면 확정한다.
+- 숨김 API는 토글이라 다시 보내면 되돌아간다. 자동 재시도하지 않고, 상태는 응답의 `hidden`으로 정한다.
+- 전체 댓글 목록 API가 없어 추천 글을 골라 그 글의 댓글을 관리한다.
