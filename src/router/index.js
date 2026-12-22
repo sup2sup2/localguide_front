@@ -139,6 +139,33 @@ const routes = [
     meta: { title: '대화', requiresAuth: true },
   },
   {
+    // 관리자 여부는 AdminLayout이 확인하고, 관리자일 때만 아래 화면을 그린다
+    path: '/admin',
+    component: () => import('@/views/admin/AdminLayout.vue'),
+    redirect: '/admin/users',
+    meta: { requiresAuth: true },
+    children: [
+      {
+        path: 'users',
+        name: 'admin-users',
+        component: () => import('@/views/admin/AdminUsersView.vue'),
+        meta: { title: '회원 관리' },
+      },
+      {
+        path: 'contents',
+        name: 'admin-contents',
+        component: () => import('@/views/admin/AdminContentsView.vue'),
+        meta: { title: '콘텐츠 관리' },
+      },
+      {
+        path: 'tour-sync',
+        name: 'admin-tour-sync',
+        component: () => import('@/views/admin/AdminTourSyncView.vue'),
+        meta: { title: 'TourAPI 동기화' },
+      },
+    ],
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/views/NotFoundView.vue'),

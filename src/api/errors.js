@@ -38,6 +38,9 @@ export const ERROR_MESSAGES = {
   ALREADY_APPLIED: '이미 신청한 투어예요. 거절된 신청은 다시 할 수 없어요.',
   APPLICATION_NOT_PENDING: '이미 처리했거나 신청자가 취소한 신청이에요.',
   CHAT_ROOM_READ_ONLY: '읽기 전용 대화방이라 메시지를 보낼 수 없어요.',
+  ADMIN_ACCOUNT_PROTECTED: '관리자 계정은 강제 탈퇴할 수 없어요.',
+  TOUR_SYNC_UNAVAILABLE:
+    '지금은 동기화를 실행할 수 없어요. 이미 실행 중이면 끝난 뒤에 다시 하고, 아니면 서버의 API 키와 최초 적재 여부를 확인해 주세요.',
 
   // 요청 형식(드묾)
   METHOD_NOT_ALLOWED: '지원하지 않는 요청이에요. 새로고침한 뒤 다시 시도해 주세요.',
