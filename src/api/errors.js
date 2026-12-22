@@ -32,7 +32,7 @@ export const ERROR_MESSAGES = {
   DUPLICATE_NICKNAME: '이미 쓰고 있는 닉네임이에요. 다른 닉네임을 입력해 주세요.',
   NICKNAME_GENERATION_FAILED: '닉네임을 만들지 못했어요. 처음부터 다시 가입해 주세요.',
   COURSE_IN_USE: '글에 연결된 코스라 지울 수 없어요. 글에서 코스를 먼저 빼 주세요.',
-  RECRUIT_NOT_OPEN: '마감됐거나 취소된 투어예요. 새로고침해 지금 상태를 확인해 주세요.',
+  RECRUIT_NOT_OPEN: '마감됐거나, 취소됐거나, 이미 시작한 투어예요. 새로고침해 지금 상태를 확인해 주세요.',
   RECRUIT_FULL: '정원이 가득 찼어요.',
   RECRUIT_EDIT_RESTRICTED: '승인한 참여자가 있어 투어 일시, 모이는 곳, 참가비를 바꾸거나 정원을 승인 인원보다 줄일 수 없어요.',
   ALREADY_APPLIED: '이미 신청한 투어예요. 거절된 신청은 다시 할 수 없어요.',

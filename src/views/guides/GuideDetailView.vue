@@ -139,7 +139,7 @@ watch(
         </div>
         <div v-if="recruit.editable" class="guide__owner">
           <BaseButton
-            v-if="recruit.status !== 'CANCELED'"
+            v-if="isActive(recruit)"
             variant="secondary"
             :to="`/guides/${encodeURIComponent(recruit.recruitId)}/edit`"
           >

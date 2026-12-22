@@ -7,6 +7,8 @@ export const DESCRIPTION_MAX = 10000
 export const PLACE_MAX = 200
 export const PARTICIPANTS_MAX = 100
 export const FEE_MAX = 10000000
+/** 투어 일시는 지금부터 이 햇수 안이어야 한다 */
+export const MEETING_YEARS_MAX = 1
 export const MESSAGE_MAX = 500
 export const PAGE_MAX = 1000
 
@@ -33,7 +35,7 @@ export function formatFee(amount) {
   return amount > 0 ? `${amount.toLocaleString('ko-KR')}원` : '무료'
 }
 
-/** 투어가 이미 시작했는지. 이때부터 승인·거절·투어 취소를 할 수 없다. */
+/** 투어가 이미 시작했는지. 이때부터 수정·승인·거절·투어 취소를 할 수 없다. */
 export function hasStarted(recruit, now = new Date()) {
   const at = parseLocalDateTime(recruit?.meetingAt)
   return !!at && at.getTime() <= now.getTime()
@@ -43,7 +45,7 @@ export function isFull(recruit) {
   return recruit.approvedCount >= recruit.maxParticipants
 }
 
-/** 취소하지 않았고 투어 전인지(마감한 글 포함). 승인·거절·투어 취소·신청 취소를 할 수 있는 때다. */
+/** 취소하지 않았고 투어 전인지(마감한 글 포함). 수정·승인·거절·투어 취소·신청 취소를 할 수 있는 때다. */
 export function isActive(recruit, now = new Date()) {
   return recruit.status !== 'CANCELED' && !hasStarted(recruit, now)
 }
@@ -109,6 +111,13 @@ function sameMeeting(form, recruit) {
   return !!recruit && form.meetingAt === toGuideForm(recruit).meetingAt
 }
 
+function meetingProblem(at, now) {
+  if (at.getTime() <= now.getTime()) return '지금보다 뒤의 시각을 골라 주세요.'
+  const latest = new Date(now)
+  latest.setFullYear(latest.getFullYear() + MEETING_YEARS_MAX)
+  return at.getTime() > latest.getTime() ? `지금부터 ${MEETING_YEARS_MAX}년 안의 시각을 골라 주세요.` : ''
+}
+
 function textProblem(value, max, label, particle) {
   const length = textLength((value || '').trim())
   if (!length) return `${label}${particle} 입력해 주세요.`
@@ -131,9 +140,7 @@ export function validateGuide(form, { recruit = null, now = new Date() } = {}) {
 
   const at = parseLocalDateTime(form.meetingAt)
   if (!at) errors.meetingAt = '투어 일시를 입력해 주세요.'
-  else if (!sameMeeting(form, recruit) && at.getTime() <= now.getTime()) {
-    errors.meetingAt = '지금보다 뒤의 시각을 골라 주세요.'
-  }
+  else if (!sameMeeting(form, recruit)) put('meetingAt', meetingProblem(at, now))
 
   const approved = recruit?.approvedCount || 0
   const max = form.maxParticipants
