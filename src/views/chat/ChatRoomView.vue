@@ -169,6 +169,16 @@ function onMediaLoad() {
   if (stick) scrollToBottom()
 }
 
+// 입력창이 늘거나 화면 높이가 줄어 대화 영역 크기가 바뀌어도, 맨 아래를 보고 있었으면 맨 아래에 둔다
+watch(logEl, (el, _prev, onCleanup) => {
+  if (!el || typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver(() => {
+    if (stick) scrollToBottom()
+  })
+  observer.observe(el)
+  onCleanup(() => observer.disconnect())
+})
+
 function quiet() {
   clearTimeout(liveTimer)
   live.value = 'off'
@@ -658,7 +668,8 @@ onBeforeUnmount(() => {
   max-width: 880px;
   margin-inline: auto;
   height: calc(100dvh - 190px);
-  min-height: 520px;
+  /* 낮은 창에서는 헤더(약 100px) 아래 남은 높이에 맞춰, 페이지를 내리지 않아도 입력창까지 보이게 한다 */
+  min-height: min(520px, calc(100dvh - 116px));
   display: flex;
   flex-direction: column;
   border: 1px solid var(--c-line);
@@ -816,8 +827,16 @@ onBeforeUnmount(() => {
   margin-top: 12px;
 }
 
-/* 모바일: 화면 높이를 꽉 채우고 입력창을 아래에 둔다 */
-@media (max-width: 640px) {
+/* 이 폭에서는 닉네임이 길거나 배지가 있으면 헤더가 두 줄(약 156px)이 된다 */
+@media (max-width: 800px) {
+  .chat-room {
+    min-height: min(520px, calc(100dvh - 172px));
+  }
+}
+
+/* 모바일(가로로 눕힌 휴대폰 포함): 화면 높이를 꽉 채우고 입력창을 아래에 둔다.
+   조건은 useInertOutside.js의 FULLSCREEN_QUERY와 같아야 한다 */
+@media (max-width: 640px), (max-height: 500px) {
   .chat-room-page {
     padding: 0;
   }
@@ -832,7 +851,9 @@ onBeforeUnmount(() => {
     border: 0;
     border-radius: 0;
   }
+}
 
+@media (max-width: 640px) {
   .chat-room__bar {
     gap: 4px;
   }

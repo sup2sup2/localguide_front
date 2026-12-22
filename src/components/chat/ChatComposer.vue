@@ -25,7 +25,8 @@ const reasonId = `chat-reason-${uid}`
 const textarea = ref(null)
 const fileInput = ref(null)
 
-const length = computed(() => props.modelValue.length)
+// 양 끝 공백은 지우고 보내므로 글자 수도 지운 뒤에 센다
+const length = computed(() => props.modelValue.trim().length)
 const remaining = computed(() => MAX_MESSAGE_LENGTH - length.value)
 const over = computed(() => remaining.value < 0)
 const blank = computed(() => props.modelValue.trim().length === 0)
@@ -47,8 +48,12 @@ const describedBy = computed(() => [countId, reason.value ? reasonId : ''].filte
 function resize() {
   const el = textarea.value
   if (!el) return
+  // 재는 동안 잠깐 줄어든 높이 때문에 위 대화 영역이 늘었다 줄면 보던 위치가 밀린다. 감싼 칸의 높이를 붙들어 둔다.
+  const field = el.parentElement
+  field.style.minHeight = `${field.offsetHeight}px`
   el.style.height = 'auto'
   el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+  field.style.minHeight = ''
 }
 
 function onInput(e) {
@@ -145,7 +150,7 @@ defineExpose({ focus: () => textarea.value?.focus() })
           ref="textarea"
           class="composer__input"
           rows="1"
-          placeholder="메시지를 입력하세요"
+          placeholder="메시지 입력"
           :value="modelValue"
           :disabled="readOnly"
           :aria-describedby="describedBy"
@@ -260,7 +265,8 @@ defineExpose({ focus: () => textarea.value?.focus() })
 .composer__input {
   width: 100%;
   min-height: 48px;
-  max-height: 160px;
+  /* 낮은 창에서는 대화와 글자 수 줄이 밀려나지 않게 두 줄 남짓까지 줄인다 */
+  max-height: clamp(76px, calc(100dvh - 425px), 160px);
   padding: 11px 14px;
   border: 1px solid var(--c-line-strong);
   border-radius: var(--r-md);
