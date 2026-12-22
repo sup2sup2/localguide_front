@@ -55,7 +55,7 @@ vite 8만 보면 `^20.19.0 || >=22.12.0`이지만, 테스트 도구(jsdom 31, vi
 src/
   api/            axios 인스턴스(http.js), 토큰 저장소(token.js), 탭 간 락(lock.js),
                   에러 문구(errors.js), 기능별 API 함수(auth, users, regions, contents,
-                  tourSpots, localPosts, courses, guideRecruits, verification, chat, files, admin)
+                  tourSpots, localPosts, courses, guideRecruits, payments, verification, chat, files, admin)
   assets/         logo.svg(헤더·푸터 로고). 브라우저 탭 아이콘은 public/favicon.svg
   stores/         auth.js(로그인 상태), admin.js(관리자 여부, 진행 중인 관리 작업, 수동 동기화), chatBadge.js(채팅 안 읽음 수)
   router/         라우트 표, 회원 전용 가드, 제목·스크롤 처리
@@ -68,6 +68,8 @@ src/
                   PostPhotoPicker(사진 고르기), postModel.js(글자 수·사진 제한, 요청 본문)
     guides/       GuideCard(목록 카드), GuideStatusTag, GuideCourse(연결 코스), GuideApplyPanel(참여 신청·문의),
                   GuideApplicants(신청자 승인·거절), guideModel.js(목록 조건, 입력 제한, 요청 본문)
+    payments/     FeePayment(참가비 상태·결제 버튼), FeeTag, tossWindow.js(토스 결제창 열기),
+                  paymentModel.js(참가비 상태 계산, 결제 결과 주소 읽기, 정산 합계)
     map/          MapView(공용 Leaflet 지도), geo.js(좌표 검사, [lng, lat] → [lat, lng] 변환)
     admin/        AdminSummary(요약 카드), AdminComments(글별 댓글), usePagedQuery.js(목록 ↔ URL 쿼리),
                   hiddenRecords.js(이 브라우저에서 숨긴 항목), contentActions.js(숨김·복구·삭제)
@@ -89,6 +91,7 @@ src/
 | mypage | `src/views/mypage/` | `/me`, `/me/verification`, `/me/withdraw` |
 | courses | `src/views/courses/` | `/courses`, `/courses/new`, `/courses/:courseId`, `/courses/:courseId/edit` |
 | guides | `src/views/guides/` | `/guides`, `/guides/new`, `/guides/:recruitId`, `/guides/:recruitId/edit` |
+| payments | `src/views/payments/` | `/guides/:recruitId/payment/success`, `/guides/:recruitId/payment/fail`, `/me/payments`, `/me/settlements` |
 | chat | `src/views/chat/` | `/chat`, `/chat/:roomId` |
 | admin | `src/views/admin/` | `/admin/users`, `/admin/contents`, `/admin/tour-sync` |
 
@@ -113,6 +116,9 @@ src/
 - 장소 검색 패널 `src/components/courses/PlaceSearchPanel.vue`: 코스 편집 밖에서는 `targets`(`[{value, label}]`)로 넣을 곳을 정한다.
   하나만 주면 고르는 칩이 사라진다(노트 쓰기에서 사용).
 - 현지인 노트의 새 사진은 저장을 누를 때 올린다. 미리 올리면 글쓰기를 그만둘 때 서버에 파일이 남는다.
+- 참가비 결제: 투어 상세(`FeePayment.vue`)가 주문을 만들어 토스 결제창을 열고, 토스가 `/guides/:recruitId/payment/success`나 `fail`로 돌려보낸다.
+  `success`에 와도 아직 결제된 것이 아니다. 이 화면이 `POST /payments/confirm`을 불러야 결제된다. 같은 요청은 다시 보내도 한 번만 결제된다.
+  결과를 모르는 오류(503, 시간 초과)에서는 새로 결제하게 하지 않고 같은 요청을 다시 보낸다.
 - 관광지 상세의 "이 장소로 코스 만들기"는 `/courses/new?spotId={spotId}`로 간다.
   코스 편집 화면은 이 쿼리를 받으면 `getTourSpot(spotId)` → `tourSpotToStop()`으로 경유지에 넣는다.
 - 둘러보기(`/explore`) 조건은 URL 쿼리 `source`, `sidoCode`, `sigunguCode`, `contentTypeId`, `keyword`, `sort`, `page`로 주고받는다.

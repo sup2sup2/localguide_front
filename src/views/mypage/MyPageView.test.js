@@ -13,13 +13,15 @@ vi.mock('@/api/users', () => ({
   updateNickname: vi.fn(),
   getMyCourses: vi.fn(),
   getMyPosts: vi.fn(),
+  getMyApplications: vi.fn(),
+  getMyRecruits: vi.fn(),
 }))
 vi.mock('@/api/verification', () => ({ getMyVerification: vi.fn() }))
 vi.mock('@/api/admin', () => ({ getAdminUsers: vi.fn(), runTourSync: vi.fn() }))
 vi.mock('@/api/auth', () => ({ logout: vi.fn(async () => null), oauthLoginUrl: (p) => `/oauth2/authorization/${p}` }))
 
 const { ApiError } = await import('@/api/http')
-const { getMyCourses, getMyPosts } = await import('@/api/users')
+const { getMyApplications, getMyCourses, getMyPosts, getMyRecruits } = await import('@/api/users')
 const { getMyVerification } = await import('@/api/verification')
 const { getAdminUsers } = await import('@/api/admin')
 const { logout: apiLogout } = await import('@/api/auth')
@@ -47,6 +49,7 @@ async function mountView() {
       { path: '/courses/:courseId', component: Blank },
       { path: '/posts/new', component: Blank },
       { path: '/posts/:postId', component: Blank },
+      ...['/guides/new', '/guides/:recruitId', '/me/payments', '/me/settlements'].map((path) => ({ path, component: Blank })),
       { path: '/admin', component: Blank },
     ],
   })
@@ -81,6 +84,8 @@ beforeEach(() => {
   vi.mocked(getMyPosts).mockReset().mockResolvedValue([
     { postId: '1', title: '북촌 골목 노트', hidden: true, createdAt: '2026-12-19T09:00:00' },
   ])
+  vi.mocked(getMyApplications).mockReset().mockResolvedValue([])
+  vi.mocked(getMyRecruits).mockReset().mockResolvedValue([])
   vi.mocked(apiLogout).mockClear()
   vi.mocked(getAdminUsers).mockReset().mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'))
 })
@@ -110,6 +115,40 @@ describe('MyPageView', () => {
     expect(post.text()).toContain('2026.12.19')
     expect(post.text()).toContain('숨김')
     expect(post.find('a').attributes('href')).toMatch(/^\/posts\/\d+$/)
+  })
+
+  it('신청한 투어: 결제할 것이 있으면 결제로 잇고, 취소된 투어는 그렇게 알린다', async () => {
+    const base = {
+      applicationId: '1', recruitId: '3', title: '성곽길 산책', regionName: '서울특별시 종로구', meetingAt: '2099-12-25T10:00:00',
+      feeAmount: 10000, recruitStatus: 'OPEN', status: 'APPROVED', paymentStatus: null, createdAt: '2026-12-21T11:00:00',
+    }
+    vi.mocked(getMyApplications).mockResolvedValue([
+      base,
+      { ...base, applicationId: '2', recruitId: '4', paymentStatus: 'PAID' },
+      { ...base, applicationId: '3', recruitId: '5', recruitStatus: 'CANCELED', paymentStatus: 'REFUNDED' },
+    ])
+    const { w } = await mountView()
+    const section = w.find('section[aria-labelledby="applications-title"]')
+    expect(section.find('a[href="/me/payments"]').exists()).toBe(true)
+    const rows = section.findAll('.post')
+    expect(rows[0].text()).toContain('결제 전')
+    expect(rows[0].find('a[aria-label="성곽길 산책 참가비 결제하러 가기"]').attributes('href')).toBe('/guides/3')
+    expect(rows[1].text()).toContain('결제 완료')
+    expect(rows[1].text()).not.toContain('결제하러 가기')
+    expect(rows[2].text()).toContain('취소된 투어')
+    expect(rows[2].text()).toContain('환불 완료')
+  })
+
+  it('내가 연 투어: 확정 인원과 상태를 보여 주고 정산 내역으로 잇는다', async () => {
+    vi.mocked(getMyRecruits).mockResolvedValue([
+      { recruitId: '3', title: '성곽길 산책', meetingAt: '2099-12-25T10:00:00', maxParticipants: 4, approvedCount: 1, feeAmount: 10000, status: 'CLOSED', hidden: false },
+    ])
+    const { w } = await mountView()
+    const section = w.find('section[aria-labelledby="recruits-title"]')
+    expect(section.find('.post').text()).toContain('4명 중 1명 확정')
+    expect(section.find('.post').text()).toContain('마감')
+    expect(section.find('.post a').attributes('href')).toBe('/guides/3')
+    expect(section.find('a[href="/me/settlements"]').exists()).toBe(true)
   })
 
   it('한 구역이 실패해도 나머지는 보인다', async () => {

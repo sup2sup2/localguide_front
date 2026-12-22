@@ -11,6 +11,8 @@ import BaseButton from '@/components/common/BaseButton.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import { textLength } from '@/components/courses/courseModel'
+import FeePayment from '@/components/payments/FeePayment.vue'
+import { feeStatus } from '@/components/payments/paymentModel'
 import { MESSAGE_MAX, hasStarted, isActive, isFull } from './guideModel'
 
 const props = defineProps({
@@ -57,6 +59,9 @@ const stateText = computed(() => {
   if (applied.value === 'REJECTED') return '가이드가 신청을 거절했어요. 이 투어에는 다시 신청할 수 없어요.'
   if (!active.value) return closedReason.value
   if (applied.value === 'PENDING') return '신청했어요. 가이드의 승인을 기다리고 있어요.'
+  if (feeStatus(props.recruit, props.recruit.myApplication) === 'UNPAID') {
+    return '참여가 확정됐어요. 투어가 시작하기 전까지 참가비를 결제해 주세요.'
+  }
   return '참여가 확정됐어요. 참여자 채팅방에서 이야기를 나눠 보세요.'
 })
 
@@ -147,6 +152,7 @@ function inquire() {
     </form>
 
     <ErrorNotice v-if="error" :error="error" />
+    <FeePayment v-if="recruit.myApplication" :recruit="recruit" @change="emit('change')" />
 
     <div class="apply__actions">
       <BaseButton v-if="applied === 'APPROVED'" to="/chat" variant="secondary" block>참여자 채팅방 가기</BaseButton>

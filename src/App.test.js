@@ -12,6 +12,8 @@ vi.mock('@/api/users', () => ({
   updateNickname: vi.fn(),
   getMyCourses: vi.fn(async () => []),
   getMyPosts: vi.fn(async () => []),
+  getMyApplications: vi.fn(async () => []),
+  getMyRecruits: vi.fn(async () => []),
 }))
 vi.mock('@/api/verification', () => ({ getMyVerification: vi.fn(async () => ({ verified: false })) }))
 // 마이페이지가 관리자인지 확인할 때 부른다

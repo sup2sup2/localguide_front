@@ -37,6 +37,10 @@ export const ERROR_MESSAGES = {
   RECRUIT_EDIT_RESTRICTED: '승인한 참여자가 있어 투어 일시, 모이는 곳, 참가비를 바꾸거나 정원을 승인 인원보다 줄일 수 없어요.',
   ALREADY_APPLIED: '이미 신청한 투어예요. 거절된 신청은 다시 할 수 없어요.',
   APPLICATION_NOT_PENDING: '이미 처리했거나 신청자가 취소한 신청이에요.',
+  PAYMENT_NOT_ALLOWED: '결제할 수 있는 신청이 아니에요. 승인된 신청인지, 참가비가 있는 투어인지 확인해 주세요.',
+  ALREADY_PAID: '이미 참가비를 결제했어요.',
+  PAYMENT_IN_PROGRESS: '결제 결과를 확인하고 있어요. 새로 결제하지 말고 잠시 뒤 다시 확인해 주세요.',
+  PAYMENT_REJECTED: '결제가 승인되지 않았어요. 카드 상태를 확인하거나 다른 카드로 결제해 주세요.',
   CHAT_ROOM_READ_ONLY: '읽기 전용 대화방이라 메시지를 보낼 수 없어요.',
   ADMIN_ACCOUNT_PROTECTED: '관리자 계정은 강제 탈퇴할 수 없어요.',
   TOUR_SYNC_UNAVAILABLE:
@@ -50,12 +54,15 @@ export const ERROR_MESSAGES = {
 
   // 서버·외부
   TMAP_UNAVAILABLE: '지도 서비스를 지금 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.',
+  PAYMENT_UNAVAILABLE: '결제 서비스를 지금 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.',
   INTERNAL_ERROR: '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.',
 
   // 프런트에서 만드는 코드
   SESSION_ENDED: '로그아웃된 상태예요. 다시 로그인해 주세요.',
   NETWORK_ERROR: '서버에 연결할 수 없어요. 인터넷 연결을 확인하고 다시 시도해 주세요.',
   TIMEOUT: '응답이 늦어지고 있어요. 잠시 뒤 다시 시도해 주세요.',
+  PAYMENT_WINDOW_FAILED: '결제창에서 결제를 마치지 못했어요. 잠시 뒤 다시 시도해 주세요.',
+  REJECT_CARD_COMPANY: '카드사가 결제를 거절했어요. 카드 상태를 확인하거나 다른 카드로 결제해 주세요.', // 토스가 보내는 코드
   CANCELED: '요청을 취소했어요.',
   UNKNOWN: '요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
 }
