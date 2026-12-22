@@ -16,6 +16,7 @@ import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import CourseStopList from '@/components/courses/CourseStopList.vue'
 import PlaceSearchPanel from '@/components/courses/PlaceSearchPanel.vue'
+import VideoPlacePanel from '@/components/courses/VideoPlacePanel.vue'
 import { useRoutePlanner } from '@/components/courses/useRoutePlanner'
 import {
   MAX_STOPS,
@@ -222,6 +223,30 @@ function onPick(place, where) {
   say(`${withObject(place.placeName)} ${stops.value.length}번째 경유지로 넣었어요.`)
 }
 
+/** 영상에서 찾은 장소를 넣는다. 한 번에 넣어 경로도 한 번만 계산하고, 자리가 모자라면 앞에서부터 넣는다. */
+function addFromVideo(places) {
+  const added = []
+  for (const place of places) {
+    const stop = toStop(place)
+    if (stops.value.length + added.length >= MAX_STOPS) break
+    if (!stopProblem(stop) && ![...stops.value, ...added].some((s) => samePlace(s, stop))) added.push(stop)
+  }
+  if (!added.length) {
+    pickError.value = '경유지로 넣을 수 있는 장소가 없어요. 이미 넣었거나 자리가 없는지 확인해 주세요.'
+    return
+  }
+  pickError.value = ''
+  stops.value = [...stops.value, ...added]
+  if (added.length === 1) say(`${withObject(added[0].placeName)} ${stops.value.length}번째 경유지로 넣었어요.`)
+  else if (added.length < places.length) say(`경유지는 ${MAX_STOPS}곳까지라 앞의 ${added.length}곳만 넣었어요.`)
+  else say(`${added.length}곳을 경유지로 넣었어요.`)
+}
+
+function searchByName(name) {
+  target.value = 'stop'
+  searchPanel.value?.searchFor(name)
+}
+
 // ---- 순서 최적화 ----
 const optimizing = ref(false)
 const optimizeError = ref(null)
@@ -340,6 +365,53 @@ async function save() {
   }
 }
 
+// ---- 영상에서 뽑은 장소로 바로 등록 ----
+/** 영상 장소로 채운 입력(routeKey). 이 입력의 경로가 계산되면 저장한다. 등록 중이 아니면 null */
+const registerKey = ref(null)
+const registerError = ref(null)
+const registering = computed(() => registerKey.value != null)
+
+/** 첫 장소는 출발지, 마지막 장소는 도착지, 나머지는 경유지로 채우고 경로를 계산해 저장한다. */
+function registerFromVideo({ title: videoTitle, places }) {
+  if (registering.value || saving.value || places.length < 2) return
+  const filled = departure.value || arrival.value || stops.value.length
+  if (filled && !window.confirm('지금 고른 출발지, 도착지, 경유지를 영상에 나온 장소로 바꿔서 등록할까요?')) return
+  optimizeSeq += 1
+  optimizeController?.abort()
+  optimizing.value = false
+  registerError.value = null
+  pickError.value = ''
+  if (!title.value.trim()) title.value = [...(videoTitle || '유튜브 영상 코스')].slice(0, TITLE_MAX).join('')
+  departure.value = toPoint(places[0])
+  arrival.value = toPoint(places[places.length - 1])
+  stops.value = places.slice(1, -1).map(toStop)
+  target.value = 'stop'
+  const errs = validateCourse({ title: title.value, ...inputs() })
+  if (Object.keys(errs).length) {
+    submitted.value = true
+    focusFirstError(errs)
+    return
+  }
+  registerKey.value = currentKey.value
+  if (!routeFresh.value) planner.schedule(buildRouteRequest(inputs()), currentKey.value, { immediate: true })
+}
+
+watch([registerKey, currentKey, routeFresh, planner.status], async () => {
+  const key = registerKey.value
+  if (key == null || saving.value) return
+  if (currentKey.value !== key) {
+    registerKey.value = null
+    say('등록하는 동안 코스가 바뀌어 저장하지 않았어요.')
+  } else if (routeFresh.value) {
+    await save()
+    registerError.value = saveError.value
+    registerKey.value = null
+  } else if (['ok', 'error'].includes(planner.status.value)) {
+    registerError.value = planner.error.value || 'UNKNOWN'
+    registerKey.value = null
+  }
+})
+
 // ---- 저장하지 않은 변경 ----
 const snapshot = ref('')
 const currentState = computed(() =>
@@ -398,6 +470,8 @@ function resetForm() {
   saveError.value = null
   saveBlocked.value = ''
   saved.value = false
+  registerKey.value = null
+  registerError.value = null
 }
 
 function markReady() {
@@ -500,6 +574,15 @@ watch(() => props.courseId, init, { immediate: true })
 
     <div v-else class="editor__grid">
       <div class="editor__main">
+        <VideoPlacePanel
+          :can-register="!isEdit"
+          :registering="registering"
+          :register-error="registerError"
+          @register="registerFromVideo"
+          @add="addFromVideo"
+          @search="searchByName"
+        />
+
         <section class="panel" aria-labelledby="basic-title">
           <h2 id="basic-title" class="panel__title">기본 정보</h2>
           <div class="field">

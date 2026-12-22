@@ -26,6 +26,7 @@ export const ERROR_MESSAGES = {
   PLACE_NOT_FOUND: '관광지 정보를 찾을 수 없어요. 목록에서 다시 골라 주세요.',
   ROUTE_NOT_FOUND: '경로를 찾을 수 없어요. 출발지, 도착지, 경유지를 바꿔 보세요.',
   NOT_FOUND: '찾는 내용이 없어요. 삭제됐거나 볼 수 없는 항목이에요.',
+  VIDEO_NOT_AVAILABLE: '볼 수 없는 영상이에요. 공개된 유튜브 영상인지 확인해 주세요.',
   FILE_NOT_FOUND: '파일을 찾을 수 없어요. 삭제됐거나 볼 수 없는 파일이에요.',
 
   // 상태 충돌
@@ -54,6 +55,9 @@ export const ERROR_MESSAGES = {
 
   // 서버·외부
   TMAP_UNAVAILABLE: '지도 서비스를 지금 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.',
+  VIDEO_ANALYSIS_LIMITED:
+    '지금은 영상을 더 볼 수 없어요. 다른 영상을 보는 중이면 끝난 뒤에, 하루 10번을 다 썼으면 내일 다시 해 주세요.',
+  VIDEO_ANALYSIS_UNAVAILABLE: '영상 분석을 지금 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.',
   PAYMENT_UNAVAILABLE: '결제 서비스를 지금 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.',
   INTERNAL_ERROR: '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.',
 
