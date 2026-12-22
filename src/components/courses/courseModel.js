@@ -302,26 +302,23 @@ export function totalText(route) {
 
 /**
  * 지도 마커. 출발 start, 경유지 1..n 번호, 도착 end. 좌표가 없는 곳은 뺀다.
- * @returns {Array<{lat: number, lng: number, label?: string, title: string, variant: string}>}
+ * 출발지로 돌아오는 코스는 핀이 겹치므로 "출발·도착" 하나로 합친다.
+ * @returns {Array<{lat: number, lng: number, label: string, name: string, title: string, variant: string}>}
  */
 export function buildMarkers({ departure, arrival, stops }) {
+  const marker = (place, label, name, title, variant) => ({ lat: num(place.lat), lng: num(place.lng), label, name, title, variant })
+  const end = (place, label, variant) => marker(place, label, place.name, `${label}: ${place.name}`, variant)
+  const hasStart = hasCoords(departure)
+  const hasEnd = hasCoords(arrival)
+  const isLoop =
+    hasStart && hasEnd && num(departure.lat) === num(arrival.lat) && num(departure.lng) === num(arrival.lng)
+
   const markers = []
-  if (hasCoords(departure)) {
-    markers.push({ lat: num(departure.lat), lng: num(departure.lng), title: `출발: ${departure.name}`, variant: 'start' })
-  }
+  if (hasStart) markers.push(end(departure, isLoop ? '출발·도착' : '출발', 'start'))
   stops.forEach((s, i) => {
-    if (!hasCoords(s)) return
-    markers.push({
-      lat: num(s.lat),
-      lng: num(s.lng),
-      label: String(i + 1),
-      title: `${i + 1}. ${s.placeName}`,
-      variant: 'default',
-    })
+    if (hasCoords(s)) markers.push(marker(s, String(i + 1), s.placeName, `${i + 1}. ${s.placeName}`, 'default'))
   })
-  if (hasCoords(arrival)) {
-    markers.push({ lat: num(arrival.lat), lng: num(arrival.lng), title: `도착: ${arrival.name}`, variant: 'end' })
-  }
+  if (hasEnd && !isLoop) markers.push(end(arrival, '도착', 'end'))
   return markers
 }
 
