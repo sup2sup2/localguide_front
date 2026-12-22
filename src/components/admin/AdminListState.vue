@@ -9,6 +9,8 @@ defineProps({
   /** usePagedQuery()의 반환값 */
   list: { type: Object, required: true },
   emptyMessage: { type: String, required: true },
+  /** 한 화면에 목록이 둘이면 쪽 이동을 구분할 이름 */
+  pagerLabel: { type: String, default: undefined },
 })
 
 const emit = defineEmits(['paged'])
@@ -34,6 +36,7 @@ async function go(list, page) {
       <slot />
       <PaginationNav
         class="pager"
+        :label="pagerLabel"
         :page="list.state.value.page"
         :total-pages="list.totalPages.value"
         :disabled="list.loading.value"

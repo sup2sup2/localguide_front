@@ -42,6 +42,16 @@ export const TOUR_SYNC_TIMEOUT = 10 * 60 * 1000
  * @property {'OPEN'|'CLOSED'|'CANCELED'} status
  *
  * @typedef {'post'|'recruit'|'comment'} AdminContentType
+ *
+ * @typedef {Object} HiddenContent 숨긴 시각은 없다
+ * @property {AdminContentType} contentType
+ * @property {string} id
+ * @property {string|null} postId 댓글이 달린 글. 댓글만
+ * @property {string|null} title 추천 글·모집 글만
+ * @property {string|null} content 댓글만
+ * @property {string} authorId
+ * @property {string} authorNickname
+ * @property {string} createdAt
  */
 
 const userPath = (userId) => `/admin/users/${encodeURIComponent(userId)}`
@@ -64,6 +74,16 @@ export function withdrawUser(userId) {
 /** 현지인 인증 해제. 인증 기록이 없으면 404. @returns {Promise<null>} */
 export function revokeUserVerification(userId) {
   return http.delete(`${userPath(userId)}/local-verification`)
+}
+
+/**
+ * 숨긴 콘텐츠 목록(ID 내림차순). 누가 숨겼든 모두 나온다.
+ * @param {AdminContentType} type
+ * @param {{page?: number, size?: number}} [params] size 1~50(기본 12)
+ * @returns {Promise<Page<HiddenContent>>}
+ */
+export function getHiddenContents(type, params = {}) {
+  return http.get(`/admin/contents/${encodeURIComponent(type)}/hidden`, { params: compactParams(params) })
 }
 
 /**

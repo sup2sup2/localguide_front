@@ -8,6 +8,7 @@ vi.mock('@/api/admin', () => ({
   getAdminUsers: vi.fn(),
   withdrawUser: vi.fn(),
   revokeUserVerification: vi.fn(),
+  getHiddenContents: vi.fn(),
   toggleContentHidden: vi.fn(),
   deleteContent: vi.fn(),
   getTourSyncLogs: vi.fn(),
@@ -23,7 +24,6 @@ const { getContents } = await import('@/api/contents')
 const { getComments, getLocalPost } = await import('@/api/localPosts')
 const { useAuthStore } = await import('@/stores/auth')
 const { createAppRouter } = await import('@/router')
-const { readHiddenRecords, saveHiddenRecord } = await import('@/components/admin/hiddenRecords')
 
 const pageOf = (content, extra = {}) => ({
   content, page: 1, size: 12, totalElements: content.length, totalPages: content.length ? 1 : 0, ...extra,
@@ -40,6 +40,11 @@ const LOG = {
   syncId: '3', syncType: 'MANUAL', targetDate: '20261222', status: 'FAILED', insertedCount: 1, updatedCount: 2, hiddenCount: 0,
   errorMessage: '중단: 연결 실패', startedAt: '2026-12-22T03:00:02', finishedAt: '2026-12-22T03:00:49',
 }
+
+const hiddenItem = (extra = {}) => ({
+  contentType: 'post', id: '10', postId: null, title: '북촌 노트', content: null, authorId: '2', authorNickname: '서촌토박이',
+  createdAt: '2026-12-10T09:00:00', ...extra,
+})
 
 let wrapper, router, auth
 
@@ -58,6 +63,7 @@ async function open(path, { loggedIn = true } = {}) {
 
 const button = (name) =>
   wrapper.findAll('button').find((b) => (b.attributes('aria-label') || b.text()) === name)
+const hiddenBox = () => wrapper.find('.hidden-items')
 const dialog = () => wrapper.findAll('dialog').find((d) => d.element.open)
 
 async function confirm() {
@@ -66,11 +72,11 @@ async function confirm() {
 }
 
 beforeEach(() => {
-  localStorage.clear()
   Object.values(api).forEach((fn) => vi.isMockFunction(fn) && fn.mockReset().mockResolvedValue(null))
   api.getAdminUsers.mockResolvedValue(pageOf(USERS))
   api.getTourSyncLogs.mockResolvedValue(pageOf([LOG]))
   api.getRecruitsForAdmin.mockResolvedValue(pageOf([]))
+  api.getHiddenContents.mockResolvedValue(pageOf([]))
   vi.mocked(getContents).mockReset().mockResolvedValue(pageOf(POSTS))
   vi.mocked(getLocalPost).mockReset().mockResolvedValue({ postId: '10', title: '북촌 노트' })
   vi.mocked(getComments).mockReset().mockResolvedValue([])
@@ -191,19 +197,29 @@ describe('회원 관리', () => {
 })
 
 describe('콘텐츠 관리', () => {
-  it('추천 글을 숨기면 기록에 보이고, 거기서 복구한다', async () => {
-    const w = await open('/admin/contents')
+  it('추천 글을 숨기면 숨긴 목록에 보이고, 거기서 복구한다', async () => {
+    await open('/admin/contents')
+    expect(api.getHiddenContents).toHaveBeenCalledWith('post', { page: 1 })
+    expect(hiddenBox().text()).toContain('숨긴 추천 글이 없어요')
     expect(getContents).toHaveBeenCalledWith({ source: 'LOCAL', keyword: '', page: 1 })
     api.toggleContentHidden.mockResolvedValueOnce({ hidden: true })
     await button('북촌 노트 숨김').trigger('click')
+    expect(dialog().text()).toContain('아래 "숨긴 추천 글"에서 복구할 수 있어요')
+    vi.mocked(getContents).mockResolvedValue(pageOf([]))
+    api.getHiddenContents.mockResolvedValue(pageOf([hiddenItem()]))
     await confirm()
     expect(api.toggleContentHidden).toHaveBeenCalledWith('post', '10')
-    expect(w.find('.hidden-items').text()).toContain('북촌 노트')
+    for (const text of ['북촌 노트', '서촌토박이', '2026.12.10 작성']) expect(hiddenBox().text()).toContain(text)
+    expect(button('북촌 노트 숨김')).toBeUndefined()
 
     api.toggleContentHidden.mockResolvedValueOnce({ hidden: false })
-    await button('추천 글 북촌 노트 복구').trigger('click')
+    await button('숨긴 추천 글 북촌 노트 복구').trigger('click')
+    vi.mocked(getContents).mockResolvedValue(pageOf(POSTS))
+    api.getHiddenContents.mockResolvedValue(pageOf([]))
     await confirm()
-    expect(w.find('.hidden-items').text()).toContain('숨긴 항목이 없어요')
+    expect(api.toggleContentHidden).toHaveBeenCalledTimes(2)
+    expect(hiddenBox().text()).toContain('숨긴 추천 글이 없어요')
+    expect(button('북촌 노트 숨김')).toBeDefined()
   })
 
   it('모집 글 삭제 확인 창에 환불과 채팅 안내를 적는다', async () => {
@@ -244,8 +260,9 @@ describe('콘텐츠 관리', () => {
     api.toggleContentHidden.mockResolvedValue({ hidden: true })
     await button('마실님 대댓글 숨김').trigger('click')
     await confirm()
-    expect(readHiddenRecords('1')[0]).toMatchObject({ type: 'comment', id: '21', title: '답', postId: '10', parentId: '20' })
+    expect(api.toggleContentHidden).toHaveBeenCalledWith('comment', '21')
     expect(getComments).toHaveBeenCalledTimes(2)
+    expect(api.getHiddenContents.mock.calls).toEqual([['comment', { page: 1 }], ['comment', { page: 1 }]])
 
     button('다른 글 고르기').element.focus()
     await button('다른 글 고르기').trigger('click')
@@ -255,29 +272,29 @@ describe('콘텐츠 관리', () => {
 })
 
 describe('요청 중에 화면을 떠난 경우', () => {
-  it('돌아온 화면에서 중복 요청을 막고, 끝나면 그 화면의 기록과 목록을 갱신한다', async () => {
+  it('돌아온 화면에서 중복 요청을 막고, 끝나면 그 화면의 목록을 모두 갱신한다', async () => {
     let respond
     api.toggleContentHidden.mockReturnValue(new Promise((r) => (respond = r)))
+    api.getHiddenContents.mockResolvedValue(pageOf([hiddenItem({ id: '8', title: '먼저 숨긴 글' })]))
     const w = await open('/admin/contents')
     await button('북촌 노트 숨김').trigger('click')
     await confirm()
     await router.push('/admin/users')
     await router.push('/admin/contents')
     await flushPromises()
-    expect(w.find('.hidden-items').text()).toContain('숨김 여부 확인 필요')
     expect(w.text()).toContain('처리하고 있어요')
-    for (const name of ['북촌 노트 숨김', '추천 글 북촌 노트 복구']) {
+    for (const name of ['북촌 노트 숨김', '숨긴 추천 글 먼저 숨긴 글 복구']) {
       expect(button(name).attributes('disabled')).toBeDefined()
     }
 
     vi.mocked(getContents).mockResolvedValue(pageOf([]))
+    api.getHiddenContents.mockResolvedValue(pageOf([hiddenItem()]))
     respond({ hidden: true })
     await flushPromises()
-    expect(w.find('.hidden-items').text()).toContain('북촌 노트')
-    expect(w.find('.hidden-items').text()).not.toContain('확인 필요')
+    expect(hiddenBox().text()).toContain('북촌 노트')
     expect(w.text()).toContain('추천 글 "북촌 노트": 숨겼어요.')
     expect(w.text()).toContain('조건에 맞는 추천 글이 없어요')
-    expect(button('추천 글 북촌 노트 복구').attributes('disabled')).toBeUndefined()
+    expect(button('숨긴 추천 글 북촌 노트 복구').attributes('disabled')).toBeUndefined()
     expect(api.toggleContentHidden).toHaveBeenCalledTimes(1)
   })
 
@@ -301,26 +318,92 @@ describe('요청 중에 화면을 떠난 경우', () => {
   })
 })
 
-describe('숨긴 기록과 안내', () => {
-  it('저장소를 못 쓰면 숨기기 전에 경고하고, 복구할 수 있다고 하지 않는다', async () => {
-    await open('/admin/contents')
-    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('blocked')
-    })
-    await button('북촌 노트 숨김').trigger('click')
-    expect(dialog().text()).toContain('저장할 수 없어요')
-    expect(dialog().text()).not.toContain('복구할 수 있어요')
-    setItem.mockRestore()
+describe('숨긴 목록', () => {
+  const pageButton = (n) => hiddenBox().findAll('.pager__btn').find((b) => b.text().startsWith(`${n}쪽`))
+
+  it('숨긴 댓글은 앞 40자와 작성자를 보이고, 지우면 다시 불러온다', async () => {
+    const comment = hiddenItem({ contentType: 'comment', id: '20', postId: '10', title: null, content: '가'.repeat(50) })
+    api.getHiddenContents.mockResolvedValue(pageOf([comment]))
+    await open('/admin/contents?tab=comment')
+    const title = `${'가'.repeat(40)}…`
+    expect(api.getHiddenContents).toHaveBeenCalledWith('comment', { page: 1 })
+    expect(hiddenBox().find('.row__head').text()).toBe(title)
+    expect(hiddenBox().text()).toContain('서촌토박이')
+
+    await button(`숨긴 댓글 ${title} 삭제`).trigger('click')
+    expect(dialog().text()).toContain('달린 대댓글이 있으면 함께 지워지고')
+    api.getHiddenContents.mockResolvedValue(pageOf([]))
+    await confirm()
+    expect(api.deleteContent).toHaveBeenCalledWith('comment', '20')
+    expect(hiddenBox().text()).toContain('숨긴 댓글이 없어요')
   })
 
-  it('기록만 지우기는 경고를 거치고 토글을 보내지 않는다', async () => {
-    saveHiddenRecord('1', { type: 'post', id: '8', title: '확인할 글' }, { uncertain: true })
-    await open('/admin/contents')
-    await button('추천 글 확인할 글 기록만 지우기').trigger('click')
-    expect(dialog().text()).toContain('복구할 길을 잃어요')
+  it('쪽 이동은 공개 목록의 쿼리와 섞이지 않고, 마지막 쪽이 비면 앞 쪽으로 옮긴다', async () => {
+    let restored = false
+    api.getHiddenContents.mockImplementation(async (type, { page }) => {
+      const totalPages = restored ? 1 : 2
+      if (page === 2) return pageOf(restored ? [] : [hiddenItem({ id: '1', title: '둘째 쪽 글' })], { page, totalPages })
+      return pageOf([hiddenItem({ id: '9', title: '첫 쪽 글' })], { totalPages })
+    })
+    await open('/admin/contents?keyword=북촌')
+    const publicCalls = getContents.mock.calls.length
+    await pageButton(2).trigger('click')
+    await flushPromises()
+    expect(hiddenBox().text()).toContain('둘째 쪽 글')
+    expect(router.currentRoute.value.query).toEqual({ keyword: '북촌' })
+    expect(getContents.mock.calls.length).toBe(publicCalls)
+    expect(document.activeElement.id).toBe('admin-hidden-title')
+
+    api.toggleContentHidden.mockImplementation(async () => {
+      restored = true
+      return { hidden: false }
+    })
+    await button('숨긴 추천 글 둘째 쪽 글 복구').trigger('click')
     await confirm()
-    expect(readHiddenRecords('1')).toEqual([])
-    expect(api.toggleContentHidden).not.toHaveBeenCalled()
+    expect(api.getHiddenContents).toHaveBeenLastCalledWith('post', { page: 1 })
+    expect(hiddenBox().text()).toContain('첫 쪽 글')
+  })
+
+  it('탭을 바꾸면 그 종류의 1쪽을 부르고, 늦게 온 이전 탭의 응답은 버린다', async () => {
+    api.getHiddenContents.mockResolvedValue(pageOf([hiddenItem()], { totalPages: 3 }))
+    await open('/admin/contents')
+    let respondOld
+    api.getHiddenContents.mockReturnValueOnce(new Promise((r) => (respondOld = r)))
+    await pageButton(2).trigger('click')
+    api.getHiddenContents.mockResolvedValue(pageOf([hiddenItem({ contentType: 'recruit', id: '7', title: '골목 투어' })]))
+    await router.push('/admin/contents?tab=recruit')
+    await flushPromises()
+    expect(api.getHiddenContents).toHaveBeenLastCalledWith('recruit', { page: 1 })
+    respondOld(pageOf([hiddenItem({ title: '늦은 글' })], { page: 2, totalPages: 3 }))
+    await flushPromises()
+    expect(hiddenBox().find('h3').text()).toBe('숨긴 모집 글')
+    expect(hiddenBox().text()).toContain('골목 투어')
+    expect(hiddenBox().text()).not.toContain('늦은 글')
+  })
+
+  it('다른 관리 화면으로 떠날 때는 다시 부르지 않는다', async () => {
+    await open('/admin/contents?tab=recruit')
+    await router.push('/admin/users')
+    await flushPromises()
+    expect(api.getHiddenContents).toHaveBeenCalledTimes(1)
+  })
+
+  it('불러오지 못해도 공개 목록은 보이고, 다시 시도할 수 있다', async () => {
+    api.getHiddenContents.mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    const w = await open('/admin/contents')
+    expect(hiddenBox().find('[role="alert"]').exists()).toBe(true)
+    expect(w.find('#admin-contents-panel').text()).toContain('북촌 노트')
+    api.getHiddenContents.mockResolvedValue(pageOf([hiddenItem({ title: '숨긴 글' })]))
+    await button('다시 시도').trigger('click')
+    await flushPromises()
+    expect(hiddenBox().find('[role="alert"]').exists()).toBe(false)
+    expect(hiddenBox().text()).toContain('숨긴 글')
+  })
+
+  it('권한이 없어졌으면(403) 관리자 화면을 가린다', async () => {
+    api.getHiddenContents.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'))
+    const w = await open('/admin/contents')
+    expect(w.text()).toContain('관리자만 볼 수 있는 화면이에요')
   })
 })
 
