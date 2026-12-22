@@ -34,6 +34,7 @@ vi.mock('@/api/chat', () => ({
   getMessages: vi.fn(),
   markRead: vi.fn(),
   leaveRoom: vi.fn(),
+  summarizeRoom: vi.fn(),
 }))
 vi.mock('@/api/files', async (importOriginal) => {
   const actual = await importOriginal()
@@ -48,7 +49,7 @@ vi.mock('@/api/auth', () => ({ logout: vi.fn(async () => null), oauthLoginUrl: (
 
 const { ApiError } = await import('@/api/http')
 const { ERROR_MESSAGES } = await import('@/api/errors')
-const { getRooms, getMessages, markRead, leaveRoom } = await import('@/api/chat')
+const { getRooms, getMessages, markRead, leaveRoom, summarizeRoom } = await import('@/api/chat')
 const { uploadFile, downloadBlob } = await import('@/api/files')
 const { chatSocket } = await import('@/api/stomp')
 const { setAccessToken } = await import('@/api/token')
@@ -130,6 +131,7 @@ beforeEach(() => {
   vi.mocked(getMessages).mockReset().mockResolvedValue(page([]))
   vi.mocked(markRead).mockReset().mockImplementation(async (roomId, id) => room({ lastReadMessageId: id }))
   vi.mocked(leaveRoom).mockReset().mockResolvedValue(null)
+  vi.mocked(summarizeRoom).mockReset()
   vi.mocked(uploadFile).mockReset()
   vi.mocked(downloadBlob).mockReset()
   let n = 0
@@ -672,5 +674,191 @@ describe('ChatRoomView 읽음·파일·나가기', () => {
     expect(leaveRoom).toHaveBeenCalledWith('12')
     expect(router.currentRoute.value.path).toBe('/chat')
     expect(useChatStore().roomById('12')).toBeNull()
+  })
+})
+
+describe('ChatRoomView 대화 요약', () => {
+  const summary = (extra = {}) => ({
+    summary: '토요일에 만나기로 했어요.',
+    decisions: ['토요일 10시에 만나요'],
+    openQuestions: ['점심은 어디서 먹나요?'],
+    messageCount: 42,
+    hasOlder: false,
+    createdAt: '2026-12-22T09:05:00',
+    ...extra,
+  })
+  const summaryDialog = (w) => w.find('.summary-dialog')
+  const button = (w, text) => w.findAll('button').find((b) => b.text() === text)
+  function deferred() {
+    let resolve
+    let reject
+    const promise = new Promise((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  async function openSummary(options) {
+    const w = await mountRoom(options)
+    button(w, '대화 요약').element.focus()
+    await button(w, '대화 요약').trigger('click')
+    await flushPromises()
+    return w
+  }
+
+  async function start(w) {
+    await button(w, '요약하기').trigger('click')
+    await flushPromises()
+  }
+
+  it('먼저 안내를 보이고, "요약하기"를 누르기 전에는 요청하지 않는다', async () => {
+    const w = await openSummary()
+    const dialog = summaryDialog(w)
+    expect(dialog.element.open).toBe(true)
+    for (const text of ['최대 300개', 'SSAFY GMS', 'Google Gemini', '닉네임은 가려서', '전화번호', '사진과 파일', '하루 10번']) {
+      expect(dialog.text()).toContain(text)
+    }
+    expect(document.activeElement.textContent.trim()).toBe('닫기')
+    expect(summarizeRoom).not.toHaveBeenCalled()
+
+    await button(w, '닫기').trigger('click')
+    expect(dialog.element.open).toBe(false)
+    expect(document.activeElement.textContent.trim()).toBe('대화 요약')
+    expect(summarizeRoom).not.toHaveBeenCalled()
+  })
+
+  it('읽기 전용 그룹 방에서도 쓸 수 있다', async () => {
+    vi.mocked(summarizeRoom).mockResolvedValue(summary())
+    const w = await openSummary({ rooms: [room({ roomType: 'GROUP', title: '투어', readOnly: true, otherUser: null })] })
+    await start(w)
+    expect(w.find('.summary-result').exists()).toBe(true)
+  })
+
+  it('연달아 눌러도 한 번만 요청하고, 진행과 결과를 보인다', async () => {
+    const d = deferred()
+    vi.mocked(summarizeRoom).mockReturnValueOnce(d.promise)
+    const w = await openSummary()
+    const go = button(w, '요약하기').element
+    go.click()
+    go.click()
+    await flushPromises()
+    expect(summarizeRoom).toHaveBeenCalledTimes(1)
+    expect(summarizeRoom).toHaveBeenCalledWith('12', { signal: expect.any(AbortSignal) })
+    const status = summaryDialog(w).find('.summary-dialog__status')
+    expect(status.attributes('role')).toBe('status')
+    expect(status.text()).toContain('요약하고 있어요')
+    expect(document.activeElement.textContent.trim()).toBe('닫기')
+
+    d.resolve(summary({ summary: '<b>굵게</b>', hasOlder: true }))
+    await flushPromises()
+    const result = w.find('.summary-result')
+    expect(result.find('.summary-result__text').text()).toBe('<b>굵게</b>')
+    expect(result.findAll('h3').map((h) => h.text())).toEqual(['정해진 것', '아직 답이 없는 질문'])
+    expect(result.text()).toContain('토요일 10시에 만나요')
+    expect(result.text()).toContain('메시지 42개를 요약했어요')
+    expect(result.text()).toContain('최근 메시지만 요약했어요')
+    expect(result.text()).toContain('2026.12.22 09:05')
+    expect(result.text()).toContain('AI가 만들어 틀릴 수 있어요')
+    expect(status.text()).toBe('요약을 마쳤어요.')
+    expect(document.activeElement).toBe(w.find('.summary-dialog__content').element)
+  })
+
+  it('항목이 없는 제목은 숨기고, 다시 요약할 수 있다', async () => {
+    vi.mocked(summarizeRoom)
+      .mockResolvedValueOnce(summary({ decisions: [], openQuestions: [] }))
+      .mockResolvedValueOnce(summary({ summary: '새 요약' }))
+    const w = await openSummary()
+    await start(w)
+    expect(w.findAll('.summary-result h3')).toHaveLength(0)
+    expect(w.find('.summary-result').text()).not.toContain('최근 메시지만')
+    await button(w, '다시 요약하기').trigger('click')
+    await flushPromises()
+    expect(summarizeRoom).toHaveBeenCalledTimes(2)
+    expect(w.find('.summary-result__text').text()).toBe('새 요약')
+  })
+
+  it('요약할 글이 없으면 빈 대화로 안내한다', async () => {
+    vi.mocked(summarizeRoom).mockResolvedValueOnce(
+      summary({ summary: null, decisions: [], openQuestions: [], messageCount: 0 }),
+    )
+    const w = await openSummary()
+    await start(w)
+    expect(w.find('.summary-empty').text()).toBe('요약할 대화가 없어요.')
+    expect(w.find('.summary-result').exists()).toBe(false)
+  })
+
+  it('최근 메시지가 사진·파일뿐이면 대화가 없다고 하지 않는다', async () => {
+    vi.mocked(summarizeRoom).mockResolvedValueOnce(
+      summary({ summary: null, decisions: [], openQuestions: [], messageCount: 0, hasOlder: true }),
+    )
+    const w = await openSummary()
+    await start(w)
+    expect(w.find('.summary-empty').text()).toContain('사진이나 파일뿐')
+  })
+
+  it.each([
+    [429, 'CHAT_SUMMARY_LIMITED'],
+    [503, 'CHAT_SUMMARY_UNAVAILABLE'],
+  ])('오류 %i %s는 문구와 다시 시도 버튼을 보인다', async (status, code) => {
+    vi.mocked(summarizeRoom)
+      .mockRejectedValueOnce(new ApiError(status, code, 'x'))
+      .mockResolvedValueOnce(summary())
+    const w = await openSummary()
+    await start(w)
+    expect(ERROR_MESSAGES[code]).toBeTruthy()
+    expect(summaryDialog(w).find('[role="alert"]').text()).toContain(ERROR_MESSAGES[code])
+    await button(w, '다시 시도').trigger('click')
+    await flushPromises()
+    expect(summaryDialog(w).find('[role="alert"]').exists()).toBe(false)
+    expect(w.find('.summary-result').exists()).toBe(true)
+  })
+
+  it('404면 찾을 수 없음 화면을 보인다', async () => {
+    vi.mocked(summarizeRoom).mockRejectedValueOnce(new ApiError(404, 'NOT_FOUND', 'x'))
+    const w = await openSummary()
+    await start(w)
+    expect(w.find('h1').text()).toBe('대화방을 찾을 수 없어요')
+    expect(summaryDialog(w).exists()).toBe(false)
+  })
+
+  it('닫으면 요청을 취소하고, 늦게 온 응답을 버린다', async () => {
+    const d = deferred()
+    vi.mocked(summarizeRoom).mockReturnValueOnce(d.promise)
+    const w = await openSummary()
+    await start(w)
+    await summaryDialog(w).trigger('cancel') // Esc
+    expect(summaryDialog(w).element.open).toBe(false)
+    expect(vi.mocked(summarizeRoom).mock.calls[0][1].signal.aborted).toBe(true)
+
+    await button(w, '대화 요약').trigger('click')
+    d.resolve(summary())
+    await flushPromises()
+    expect(w.find('.summary-result').exists()).toBe(false)
+    expect(w.find('.summary-intro').exists()).toBe(true)
+  })
+
+  it('방이 바뀌면 대화상자를 닫고, 앞 방의 늦은 응답(결과·404)을 버린다', async () => {
+    const first = deferred()
+    const second = deferred()
+    vi.mocked(summarizeRoom).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const w = await openSummary({ rooms: [room(), room({ roomId: '13' }), room({ roomId: '14' })] })
+    await start(w)
+    await router.push('/chat/13')
+    await flushPromises()
+    expect(summaryDialog(w).element.open).toBe(false)
+
+    await button(w, '대화 요약').trigger('click')
+    await start(w)
+    expect(summarizeRoom).toHaveBeenLastCalledWith('13', expect.anything())
+    first.resolve(summary({ summary: '12번 방 요약' }))
+    await flushPromises()
+    expect(w.text()).not.toContain('12번 방 요약')
+    expect(w.find('.summary-dialog__status').text()).toContain('요약하고 있어요')
+
+    await router.push('/chat/14')
+    second.reject(new ApiError(404, 'NOT_FOUND', 'x'))
+    await flushPromises()
+    expect(w.find('h1').text()).toBe('마실')
   })
 })

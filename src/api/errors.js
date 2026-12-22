@@ -59,6 +59,9 @@ export const ERROR_MESSAGES = {
   VIDEO_ANALYSIS_LIMITED:
     '지금은 영상을 더 볼 수 없어요. 다른 영상을 보는 중이면 끝난 뒤에, 하루 10번을 다 썼으면 내일 다시 해 주세요.',
   VIDEO_ANALYSIS_UNAVAILABLE: '영상 분석을 지금 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.',
+  CHAT_SUMMARY_LIMITED:
+    '지금은 대화를 더 요약할 수 없어요. 요약하는 중이면 끝난 뒤에, 하루 10번을 다 썼으면 내일 다시 해 주세요.',
+  CHAT_SUMMARY_UNAVAILABLE: '대화 요약을 지금 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.',
   PAYMENT_UNAVAILABLE: '결제 서비스를 지금 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.',
   INTERNAL_ERROR: '서버에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.',
 

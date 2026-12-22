@@ -15,6 +15,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
 import ChatConnectionNotice from '@/components/chat/ChatConnectionNotice.vue'
 import ChatMessage from '@/components/chat/ChatMessage.vue'
+import ChatSummaryDialog from '@/components/chat/ChatSummaryDialog.vue'
 import { useInertOutside } from '@/components/chat/useInertOutside'
 import {
   compareIds,
@@ -95,6 +96,9 @@ let readTimer = null
 const leaveOpen = ref(false)
 const leaving = ref(false)
 const leaveError = ref(null)
+
+// 요약
+const summaryOpen = ref(false)
 
 // 방이 바뀌거나 화면을 떠나면 1 늘린다. 늦게 온 응답·메시지를 버리는 데 쓴다.
 let seq = 0
@@ -506,6 +510,7 @@ function setupRoom() {
   stick = true
   live.value = 'off'
   leaveError.value = null
+  summaryOpen.value = false
   roomProblem.value = ''
   const mySeq = seq
   // 보내기 오류는 보낸 연결로만 온다. 연결은 유지된다.
@@ -550,7 +555,12 @@ onBeforeUnmount(() => {
             {{ withdrawn ? '상대가 탈퇴해 대화가 끝났어요.' : '읽기 전용 대화방이에요.' }}
           </p>
         </div>
-        <BaseButton class="chat-room__leave" variant="ghost" size="sm" @click="leaveOpen = true">대화방 나가기</BaseButton>
+        <BaseButton class="chat-room__action" variant="ghost" size="sm" @click="summaryOpen = true">
+          <span><span class="chat-room__long">대화 </span>요약</span>
+        </BaseButton>
+        <BaseButton class="chat-room__action" variant="ghost" size="sm" @click="leaveOpen = true">
+          <span><span class="chat-room__long">대화방 </span>나가기</span>
+        </BaseButton>
       </header>
 
       <ChatConnectionNotice
@@ -630,6 +640,8 @@ onBeforeUnmount(() => {
       <p>나가면 목록에서 사라지고 이 대화의 메시지와 파일을 더 볼 수 없어요.</p>
       <ErrorNotice v-if="leaveError" class="chat-room__leave-error" :error="leaveError" />
     </ConfirmDialog>
+
+    <ChatSummaryDialog v-model:open="summaryOpen" :room-id="roomId" @missing="notFound = true" />
   </div>
 </template>
 
@@ -702,7 +714,7 @@ onBeforeUnmount(() => {
   color: var(--c-muted);
 }
 
-.chat-room__leave {
+.chat-room__action {
   flex: 0 0 auto;
 }
 
@@ -821,8 +833,23 @@ onBeforeUnmount(() => {
     border-radius: 0;
   }
 
-  .chat-room__leave {
+  .chat-room__bar {
+    gap: 4px;
+  }
+
+  .chat-room__action {
+    position: relative;
     padding-inline: 10px;
+  }
+
+  /* 제목 자리를 남기려고 "요약", "나가기"만 보인다. 보조기기에는 전체 이름을 그대로 읽힌다 */
+  .chat-room__long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 </style>
