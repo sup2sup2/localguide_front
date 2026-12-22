@@ -58,6 +58,7 @@ export const ERROR_MESSAGES = {
 
   // 서버·외부
   TMAP_UNAVAILABLE: '지도 서비스를 지금 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.',
+  PLACE_GUIDE_UNAVAILABLE: 'AI 소개를 지금 볼 수 없어요. 잠시 뒤 다시 시도해 주세요.',
   VIDEO_ANALYSIS_LIMITED:
     '지금은 영상을 더 볼 수 없어요. 다른 영상을 보는 중이면 끝난 뒤에, 하루 10번을 다 썼으면 내일 다시 해 주세요.',
   VIDEO_ANALYSIS_UNAVAILABLE: '영상 분석을 지금 쓸 수 없어요. 잠시 뒤 다시 시도해 주세요.',

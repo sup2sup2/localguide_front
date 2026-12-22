@@ -1,11 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-vi.mock('@/api/tourSpots', () => ({ getTourSpot: vi.fn() }))
+vi.mock('@/api/tourSpots', () => ({ getTourSpot: vi.fn(), getTourSpotGuide: vi.fn() }))
 
 const { ApiError } = await import('@/api/http')
-const { getTourSpot } = await import('@/api/tourSpots')
+const { getTourSpot, getTourSpotGuide } = await import('@/api/tourSpots')
+const { useAuthStore } = await import('@/stores/auth')
 const { default: PlaceDetailView } = await import('./PlaceDetailView.vue')
 
 const Blank = { template: '<div />' }
@@ -15,6 +17,7 @@ const MapStub = {
   template: '<div class="map-stub" role="region" :aria-label="label"></div>',
 }
 let wrapper = null
+let pinia = null
 
 const SPOT = {
   spotId: '7',
@@ -28,10 +31,27 @@ const SPOT = {
   mapx: 126.9769,
   mapy: 37.5796,
   firstImage: 'https://tong.visitkorea.or.kr/a.jpg',
+  photos: ['https://tong.visitkorea.or.kr/a.jpg'],
   overview: '<p>경복궁은 <strong>조선</strong>의 법궁이다.</p><p>둘째 문단<br>셋째 문단</p><script>alert(1)</script>',
   overviewUnavailable: false,
   tel: '02-3700-3900',
   homepage: '<a href="https://www.royalpalace.go.kr" target="_blank">www.royalpalace.go.kr</a>',
+  usage: { startDate: null, endDate: null, items: [{ label: '쉬는 날', value: '화요일' }] },
+  nearbySights: [
+    { spotId: '8', contentTypeId: 12, title: '광화문', addr1: null, firstImage: 'https://t.kr/8.jpg', distance: 300 },
+  ],
+  nearbyFoods: [],
+}
+
+const GUIDE = {
+  headline: '조선의 법궁을 걸어요',
+  highlights: [{ title: '근정전', description: '넓은 마당을 둘러봐요' }],
+  recommendedFor: ['궁궐 산책을 좋아하는 분'],
+}
+const mainTitles = (w) => w.findAll('.place__main h2').map((h) => h.text())
+const summarizeButton = (w) => w.findAll('button').find((b) => b.text() === 'AI로 한눈에 보기')
+const login = () => {
+  useAuthStore().user = { userId: '1', nickname: '산책손님' }
 }
 
 async function mountAt(url) {
@@ -47,14 +67,20 @@ async function mountAt(url) {
   await router.isReady()
   wrapper = mount(
     { template: '<RouterView />' },
-    { global: { plugins: [router], stubs: { MapView: MapStub } }, attachTo: document.body },
+    { global: { plugins: [pinia, router], stubs: { MapView: MapStub } }, attachTo: document.body },
   )
   await flushPromises()
   return { w: wrapper, router }
 }
 
 beforeEach(() => {
+  localStorage.clear()
+  // 따로 적지 않으면 비회원으로 본다
+  pinia = createPinia()
+  setActivePinia(pinia)
+  useAuthStore().ready = true
   vi.mocked(getTourSpot).mockReset().mockResolvedValue({ ...SPOT })
+  vi.mocked(getTourSpotGuide).mockReset()
   document.title = 'Masil'
 })
 
@@ -71,7 +97,7 @@ describe('PlaceDetailView', () => {
     expect(w.find('.place__meta').text()).toBe('관광지, 서울특별시 종로구')
     expect(document.title).toBe('경복궁 | Masil')
 
-    const img = w.find('.place__img')
+    const img = w.find('.photo__img')
     expect(img.attributes('src')).toBe(SPOT.firstImage)
     expect(img.attributes('referrerpolicy')).toBe('no-referrer')
 
@@ -81,9 +107,9 @@ describe('PlaceDetailView', () => {
 
   it('소개는 HTML을 지우고 줄마다 문단으로 나눈다(v-html 없음)', async () => {
     const { w } = await mountAt('/places/7')
-    const paras = w.findAll('.place__overview p').map((p) => p.text())
+    const paras = w.findAll('.intro__text p').map((p) => p.text())
     expect(paras).toEqual(['경복궁은 조선의 법궁이다.', '둘째 문단', '셋째 문단'])
-    expect(w.find('.place__overview').html()).not.toContain('<strong>')
+    expect(w.find('.intro__text').html()).not.toContain('<strong>')
     expect(w.html()).not.toContain('alert(1)')
   })
 
@@ -93,53 +119,131 @@ describe('PlaceDetailView', () => {
     expect(w.text()).toContain('소개를 불러오지 못했어요')
   })
 
-  it('주소·전화·홈페이지를 정보 목록으로 보여 준다', async () => {
+  it('비회원: 소개 원문과 이용 정보를 보이고, 요약은 로그인해야 쓸 수 있다고 알린다', async () => {
     const { w } = await mountAt('/places/7')
-    const rows = w.findAll('.place__row')
-    expect(rows.map((r) => r.find('dt').text())).toEqual(['주소', '전화', '홈페이지'])
-    expect(rows[0].find('dd').text()).toBe('서울특별시 종로구 사직로 161 (세종로)')
-    expect(rows[1].find('a').attributes('href')).toBe('tel:0237003900')
-
-    const home = rows[2].find('a')
-    expect(home.attributes('href')).toBe('https://www.royalpalace.go.kr/')
-    expect(home.attributes('target')).toBe('_blank')
-    expect(home.attributes('rel')).toBe('noopener noreferrer')
-    expect(home.text()).toContain('www.royalpalace.go.kr')
+    expect(mainTitles(w)).toEqual(['소개', '이용 정보'])
+    expect(w.findAll('.usage__row dt').map((dt) => dt.text())).toEqual(['주소', '쉬는 날', '전화', '홈페이지'])
+    expect(summarizeButton(w)).toBeUndefined()
+    expect(w.find('.intro__login-note').text()).toBe('로그인하면 AI가 정리한 소개를 한눈에 볼 수 있어요.')
+    expect(getTourSpotGuide).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['(02)123-4567', 'tel:021234567'],
-    ['02-123-4567, 02-765-4321', 'tel:021234567'],
-    ['02-123-4567~8', 'tel:021234567'],
-    ['(02)123-4567(내선 2)', 'tel:021234567'],
-    ['+82-2-123-4567', 'tel:+8221234567'],
-    ['문의 1330', 'tel:1330'],
-  ])('전화 %s → 첫 번호를 지역번호까지 %s로 건다', async (tel, href) => {
-    vi.mocked(getTourSpot).mockResolvedValue({ ...SPOT, tel })
+  it('회원: 요약을 누르기 전에는 사진과 원문, 이용 정보를 보이고 AI를 부르지 않는다', async () => {
+    login()
+    vi.mocked(getTourSpot).mockResolvedValue({ ...SPOT, photos: [...SPOT.photos, 'https://t.kr/b.jpg'] })
     const { w } = await mountAt('/places/7')
-    const row = w.findAll('.place__row').find((r) => r.find('dt').text() === '전화')
-    expect(row.find('a').attributes('href')).toBe(href)
-    expect(row.find('a').text()).toBe(tel)
+    expect(summarizeButton(w)).toBeDefined()
+    expect(mainTitles(w)).toEqual(['소개', '이용 정보'])
+    expect(w.findAll('.gallery__thumb')).toHaveLength(2)
+    expect(getTourSpotGuide).not.toHaveBeenCalled()
   })
 
-  it('번호가 없는 전화 칸은 글자만 보인다', async () => {
-    vi.mocked(getTourSpot).mockResolvedValue({ ...SPOT, tel: '홈페이지 참고' })
+  it('회원: 요약을 누르면 근처 장소를 바로 펼치고, 정리가 끝나면 AI 소개를 채운다', async () => {
+    login()
+    vi.mocked(getTourSpot).mockResolvedValue({ ...SPOT, photos: [...SPOT.photos, 'https://t.kr/b.jpg'] })
+    let answer
+    vi.mocked(getTourSpotGuide).mockReturnValue(new Promise((resolve) => (answer = resolve)))
     const { w } = await mountAt('/places/7')
-    const row = w.findAll('.place__row').find((r) => r.find('dt').text() === '전화')
-    expect(row.find('a').exists()).toBe(false)
-    expect(row.find('dd').text()).toBe('홈페이지 참고')
+    await w.find('button[aria-label="다음 사진"]').trigger('click')
+    await summarizeButton(w).trigger('click')
+
+    expect(getTourSpotGuide).toHaveBeenCalledWith('7')
+    expect(summarizeButton(w)).toBeUndefined()
+    expect(document.activeElement).toBe(w.find('h1').element)
+    // 보고 있던 사진은 그대로 둔다
+    expect(w.find('.photo__img').attributes('src')).toBe('https://t.kr/b.jpg')
+    expect(mainTitles(w)).toEqual(['이용 정보', '소개', '근처에 함께 갈 곳'])
+    expect(w.findAll('.usage__row dt').map((dt) => dt.text())).toContain('쉬는 날')
+    expect(w.text()).toContain('AI가 정리하는 중이에요')
+
+    answer(GUIDE)
+    await flushPromises()
+    expect(w.find('.place__headline').text()).toBe('조선의 법궁을 걸어요')
+    expect(mainTitles(w)).toEqual(['이용 정보', '즐길 거리', '근처에 함께 갈 곳', '이런 분께 추천해요'])
+    expect(w.find('.recommend__people').text()).toBe('궁궐 산책을 좋아하는 분')
+    expect(w.text()).toContain('AI가 정리했어요')
+    const origin = w.find('details')
+    expect(origin.element.open).toBe(false)
+    expect(origin.findAll('p')).toHaveLength(3)
   })
 
-  it('http(s)가 아닌 홈페이지 주소와 빈 항목은 숨긴다', async () => {
-    vi.mocked(getTourSpot).mockResolvedValue({
-      ...SPOT,
-      tel: null,
-      addr2: null,
-      homepage: '<a href="javascript:alert(1)">홈페이지</a>',
-    })
+  it('요약하지 못하면 이유와 원문을 보이고 다시 시도할 수 있다', async () => {
+    login()
+    vi.mocked(getTourSpotGuide).mockRejectedValueOnce(new ApiError(503, 'PLACE_GUIDE_UNAVAILABLE', 'x')).mockResolvedValue(GUIDE)
     const { w } = await mountAt('/places/7')
-    expect(w.findAll('.place__row dt').map((d) => d.text())).toEqual(['주소'])
-    expect(w.html()).not.toContain('javascript:')
+    await summarizeButton(w).trigger('click')
+    await flushPromises()
+    expect(w.find('[role="alert"]').text()).toContain('AI 소개를 지금 볼 수 없어요')
+    expect(w.findAll('.intro__text p')).toHaveLength(3)
+
+    await w.find('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(w.find('.place__headline').text()).toBe('조선의 법궁을 걸어요')
+  })
+
+  it('펼쳐 본 적 없는 장소로 옮기면 원문부터 보이고, 펼친 장소로 돌아오면 펼친 채로 보인다', async () => {
+    login()
+    vi.mocked(getTourSpot).mockImplementation(async (id) => ({ ...SPOT, spotId: id }))
+    vi.mocked(getTourSpotGuide).mockResolvedValue(GUIDE)
+    const { w, router } = await mountAt('/places/7')
+    await summarizeButton(w).trigger('click')
+    await flushPromises()
+    await router.push('/places/8')
+    await flushPromises()
+    expect(w.find('.place__headline').exists()).toBe(false)
+    expect(summarizeButton(w)).toBeDefined()
+    expect(getTourSpotGuide).toHaveBeenCalledTimes(1)
+
+    await router.push('/places/7')
+    await flushPromises()
+    expect(w.find('.place__headline').text()).toBe('조선의 법궁을 걸어요')
+    expect(summarizeButton(w)).toBeUndefined()
+  })
+
+  it('새로 열어도 펼친 장소는 펼친 채로 보이고, 다른 회원과 비회원에게는 원문부터 보인다', async () => {
+    login()
+    vi.mocked(getTourSpotGuide).mockResolvedValue(GUIDE)
+    const first = await mountAt('/places/7')
+    await summarizeButton(first.w).trigger('click')
+    await flushPromises()
+    wrapper.unmount()
+
+    const again = await mountAt('/places/7')
+    expect(again.w.find('.place__headline').exists()).toBe(true)
+    wrapper.unmount()
+
+    useAuthStore().user = { userId: '2', nickname: '다른회원' }
+    const other = await mountAt('/places/7')
+    expect(summarizeButton(other.w)).toBeDefined()
+    wrapper.unmount()
+
+    useAuthStore().user = null
+    const guest = await mountAt('/places/7')
+    expect(guest.w.find('.place__headline').exists()).toBe(false)
+    expect(getTourSpotGuide).toHaveBeenCalledTimes(2)
+  })
+
+  it('정리하지 못한 장소는 기억하지 않는다', async () => {
+    login()
+    vi.mocked(getTourSpotGuide).mockRejectedValue(new ApiError(503, 'PLACE_GUIDE_UNAVAILABLE', 'x'))
+    const first = await mountAt('/places/7')
+    await summarizeButton(first.w).trigger('click')
+    await flushPromises()
+    wrapper.unmount()
+
+    const again = await mountAt('/places/7')
+    expect(summarizeButton(again.w)).toBeDefined()
+    expect(getTourSpotGuide).toHaveBeenCalledTimes(1)
+  })
+
+  it('요약할 소개글이 없으면 회원에게 정리한 화면을 바로 보이고 AI는 부르지 않는다', async () => {
+    login()
+    vi.mocked(getTourSpot).mockResolvedValue({ ...SPOT, overview: null })
+    const { w } = await mountAt('/places/7')
+    expect(summarizeButton(w)).toBeUndefined()
+    expect(mainTitles(w)).toEqual(['이용 정보', '소개', '근처에 함께 갈 곳'])
+    expect(getTourSpotGuide).not.toHaveBeenCalled()
   })
 
   it('좌표가 있으면 마커 하나로 지도를 보이고, 없으면 지도 영역을 숨긴다', async () => {
@@ -155,11 +259,25 @@ describe('PlaceDetailView', () => {
     expect(second.w.text()).not.toContain('위치')
   })
 
-  it('대표 이미지가 없거나 못 불러오면 틴트만 남는다', async () => {
+  it('네이버 후기와 검색 링크를 새 창으로 연다', async () => {
     const { w } = await mountAt('/places/7')
-    await w.find('.place__img').trigger('error')
-    expect(w.find('.place__img').exists()).toBe(false)
-    expect(w.find('.place__media').exists()).toBe(true)
+    const links = w.findAll('.place__more a')
+    expect(links.map((a) => new URL(a.attributes('href')).searchParams.get('query'))).toEqual([
+      '경복궁 서울 종로구',
+      '경복궁 서울 종로구',
+    ])
+    for (const a of links) {
+      expect(a.attributes('target')).toBe('_blank')
+      expect(a.attributes('rel')).toBe('noopener noreferrer')
+      expect(a.text()).toContain('새 창')
+    }
+  })
+
+  it('대표 이미지를 못 불러오면 사진 자리를 비우고 소개부터 보여 준다', async () => {
+    const { w } = await mountAt('/places/7')
+    await w.find('.photo__img').trigger('error')
+    expect(w.find('.photo').exists()).toBe(false)
+    expect(w.find('.intro__text').exists()).toBe(true)
   })
 
   it('없는 장소(404)면 찾는 장소가 없다고 안내하고 둘러보기로 보낸다', async () => {

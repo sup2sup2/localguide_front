@@ -3,19 +3,29 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getTourSpot } from '@/api/tourSpots'
 import { contentTypeName } from '@/utils/contentTypes'
-import { extractFirstUrl, stripHtml } from '@/utils/text'
+import { naverLinks, naverQuery } from '@/utils/naver'
+import { stripHtml, toParagraphs } from '@/utils/text'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
+import SpotGallery from '@/components/contents/SpotGallery.vue'
+import SpotIntro from '@/components/contents/SpotIntro.vue'
+import SpotNearby from '@/components/contents/SpotNearby.vue'
+import SpotRecommend from '@/components/contents/SpotRecommend.vue'
+import SpotUsage from '@/components/contents/SpotUsage.vue'
+import { isSpotOpened, rememberOpenedSpot } from '@/components/contents/openedSpots'
+import { useSpotGuide } from '@/components/contents/useSpotGuide'
 import MapView from '@/components/map/MapView.vue'
 import { isValidLatLng } from '@/components/map/geo'
 import { useLoader } from '@/components/mypage/useLoader'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps({
   spotId: { type: String, required: true },
 })
 
 const router = useRouter()
+const auth = useAuthStore()
 
 // 응답이 어느 장소의 것인지 함께 보관한다(주소의 spotId가 바뀌는 경우)
 const loader = useLoader(async () => {
@@ -43,52 +53,46 @@ const meta = computed(() => {
   return [contentTypeName(s.contentTypeId), s.regionName].filter(Boolean).join(', ')
 })
 
-const imageFailed = ref(false)
-const imageUrl = computed(() => {
-  const url = spot.value?.firstImage
-  if (imageFailed.value) return ''
-  return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : ''
-})
+const paragraphs = computed(() => toParagraphs(spot.value?.overview))
+
+// 처음에는 사진, 소개글, 이용 정보를 보이고, 회원이 "AI로 한눈에 보기"를 누르면 소개글을 정리하고 근처 장소를 더한다.
+// 한 번 정리해서 본 장소는 다시 들어와도 펼친 채로 보인다.
+// 요약할 소개글이 없는 장소는 누를 것이 없으므로 회원에게 바로 정리한 화면을 보인다.
+const summarized = ref(false)
 watch(
-  () => spot.value?.firstImage,
-  () => {
-    imageFailed.value = false
+  [() => props.spotId, () => auth.user?.userId],
+  ([spotId, userId]) => {
+    summarized.value = isSpotOpened(userId, spotId)
   },
+  { immediate: true },
+)
+const organized = computed(() => auth.isLoggedIn && (summarized.value || !paragraphs.value.length))
+const {
+  guide,
+  loading: guideLoading,
+  error: guideError,
+  retry: retryGuide,
+} = useSpotGuide(
+  () => props.spotId,
+  () => organized.value && paragraphs.value.length > 0,
 )
 
-const overviewParagraphs = computed(() => {
-  const text = stripHtml(spot.value?.overview)
-  return text
-    .split(/\n+/)
-    .map((p) => p.trim())
-    .filter(Boolean)
+// 정리하지 못한 장소는 기억하지 않는다. 기억하면 들어올 때마다 AI를 다시 부른다.
+watch(guide, (g) => {
+  if (g) rememberOpenedSpot(auth.user.userId, props.spotId)
 })
 
-const address = computed(() => {
-  const s = spot.value
-  if (!s) return ''
-  return [stripHtml(s.addr1), stripHtml(s.addr2)].filter(Boolean).join(' ')
-})
+const titleEl = ref(null)
+function summarize() {
+  summarized.value = true
+  // 누른 버튼이 사라지고 한 줄 소개가 맨 위에 생기므로 제목으로 올린다
+  titleEl.value?.focus()
+}
 
-const telText = computed(() => stripHtml(spot.value?.tel))
-// 첫 번호만 링크로 만든다. "(02)123-4567"처럼 괄호 안 지역번호도 살리고, 숫자와 맨 앞 +만 남긴다.
-// 쉼표·슬래시·물결 등으로 이어진 다음 번호, 번호 뒤 "(내선 2)" 같은 글은 포함하지 않는다.
-const telHref = computed(() => {
-  const m = /\+?\(?\d[\d\s().-]*\d/.exec(telText.value)
-  if (!m) return ''
-  const digits = m[0].replace(/\D/g, '')
-  if (digits.length < 3) return ''
-  return `tel:${m[0].startsWith('+') ? '+' : ''}${digits}`
+const naver = computed(() => {
+  const query = naverQuery(stripHtml(spot.value?.title), spot.value?.regionName)
+  return query ? naverLinks(query) : null
 })
-
-const homepageUrl = computed(() => extractFirstUrl(spot.value?.homepage))
-const homepageText = computed(() => {
-  const url = homepageUrl.value
-  if (!url) return ''
-  return url.replace(/^https?:\/\//i, '').replace(/\/$/, '')
-})
-
-const hasInfo = computed(() => !!(address.value || telText.value || homepageUrl.value))
 
 const marker = computed(() => {
   const s = spot.value
@@ -140,65 +144,66 @@ watch(
 
     <article v-else class="place__article" aria-labelledby="place-title">
       <header class="place__head">
-        <h1 id="place-title" class="place__title">{{ spot.title }}</h1>
+        <h1 id="place-title" ref="titleEl" class="place__title" tabindex="-1">{{ spot.title }}</h1>
         <p v-if="meta" class="place__meta">{{ meta }}</p>
+        <p v-if="guide" class="place__headline">{{ guide.headline }}</p>
+        <p v-else-if="guideLoading" class="place__headline place__headline--wait" aria-hidden="true">
+          AI가 정리하는 중이에요
+        </p>
       </header>
 
       <div class="place__layout">
         <div class="place__main">
-          <div class="place__media" aria-hidden="true">
-            <img
-              v-if="imageUrl"
-              class="place__img"
-              :src="imageUrl"
-              alt=""
-              decoding="async"
-              referrerpolicy="no-referrer"
-              @error="imageFailed = true"
-            />
-          </div>
-
-          <section class="place__section" aria-labelledby="place-overview-title">
-            <h2 id="place-overview-title" class="place__h2">소개</h2>
-            <p v-if="spot.overviewUnavailable && overviewParagraphs.length === 0" class="place__note">
-              소개를 불러오지 못했어요. 잠시 뒤 다시 들어와 보세요.
-            </p>
-            <p v-else-if="overviewParagraphs.length === 0" class="place__note">아직 등록된 소개가 없어요.</p>
-            <div v-else class="place__overview">
-              <p v-for="(para, i) in overviewParagraphs" :key="i">{{ para }}</p>
-            </div>
-          </section>
+          <SpotGallery :photos="spot.photos" />
+          <SpotUsage v-if="organized" class="place__section" :spot="spot" />
+          <SpotIntro
+            class="place__section"
+            :guide="guide"
+            :loading="guideLoading"
+            :error="guideError"
+            :paragraphs="paragraphs"
+            :unavailable="spot.overviewUnavailable"
+            @retry="retryGuide"
+          >
+            <template v-if="auth.isLoggedIn && !organized" #action>
+              <BaseButton size="sm" pill @click="summarize">AI로 한눈에 보기</BaseButton>
+            </template>
+          </SpotIntro>
+          <SpotUsage v-if="!organized" class="place__section" :spot="spot" />
+          <SpotNearby
+            v-if="organized"
+            class="place__section"
+            :spot-id="spot.spotId"
+            :sights="spot.nearbySights"
+            :foods="spot.nearbyFoods"
+          />
+          <SpotRecommend v-if="guide" class="place__section" :people="guide.recommendedFor" :paragraphs="paragraphs" />
         </div>
 
-        <aside class="place__side" aria-label="장소 정보">
-          <section v-if="hasInfo" class="place__section place__section--first" aria-labelledby="place-info-title">
-            <h2 id="place-info-title" class="place__h2">정보</h2>
-            <dl class="place__info">
-              <div v-if="address" class="place__row">
-                <dt>주소</dt>
-                <dd>{{ address }}</dd>
-              </div>
-              <div v-if="telText" class="place__row">
-                <dt>전화</dt>
-                <dd>
-                  <a v-if="telHref" :href="telHref" class="place__link">{{ telText }}</a>
-                  <template v-else>{{ telText }}</template>
-                </dd>
-              </div>
-              <div v-if="homepageUrl" class="place__row">
-                <dt>홈페이지</dt>
-                <dd>
-                  <a :href="homepageUrl" target="_blank" rel="noopener noreferrer" class="place__link">
-                    {{ homepageText }}<span class="sr-only"> (새 창)</span>
-                  </a>
-                </dd>
-              </div>
-            </dl>
-          </section>
-
+        <aside class="place__side" aria-label="위치와 더 알아보기">
           <section v-if="marker" class="place__section" aria-labelledby="place-map-title">
             <h2 id="place-map-title" class="place__h2">위치</h2>
             <MapView class="place__map" :markers="markers" :height="260" :label="`${spot.title} 위치 지도`" />
+          </section>
+
+          <section v-if="naver" class="place__section" aria-labelledby="place-naver-title">
+            <h2 id="place-naver-title" class="place__h2">더 알아보기</h2>
+            <ul class="place__more">
+              <li>
+                <a :href="naver.blog" target="_blank" rel="noopener noreferrer" class="place__more-link">
+                  <span class="place__more-name">블로그 후기</span>
+                  <span class="place__more-desc">다녀온 사람들의 글과 사진</span>
+                  <span class="sr-only"> (네이버, 새 창)</span>
+                </a>
+              </li>
+              <li>
+                <a :href="naver.search" target="_blank" rel="noopener noreferrer" class="place__more-link">
+                  <span class="place__more-name">네이버 검색</span>
+                  <span class="place__more-desc">영업시간, 홈페이지, 방문자 리뷰</span>
+                  <span class="sr-only"> (새 창)</span>
+                </a>
+              </li>
+            </ul>
           </section>
 
           <div class="place__actions">
@@ -223,6 +228,20 @@ watch(
   color: var(--c-muted);
 }
 
+/* 한 줄 소개 */
+.place__headline {
+  margin-top: 14px;
+  font-family: var(--font-title);
+  font-size: clamp(20px, 2.6vw, 26px);
+  line-height: 1.45;
+  color: var(--c-pine-dark);
+  word-break: keep-all;
+}
+
+.place__headline--wait {
+  color: var(--c-muted);
+}
+
 .place__layout {
   margin-top: 28px;
   display: flex;
@@ -241,26 +260,25 @@ watch(
   min-width: 0;
 }
 
-.place__media {
-  aspect-ratio: 4 / 3;
-  max-height: 480px;
-  width: 100%;
-  border-radius: var(--r-lg);
-  overflow: hidden;
-  background: var(--c-tint-1);
-}
-
-.place__img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+/* 긴 본문을 읽는 동안 지도와 버튼이 따라온다. 낮은 화면에서는 아래쪽이 가려지므로 붙이지 않는다 */
+@media (min-height: 700px) {
+  .place__side {
+    position: sticky;
+    top: 24px;
+  }
 }
 
 .place__section {
   margin-top: 28px;
 }
 
-.place__section--first {
+/* 본문은 구역마다 내용이 달라 사이를 넓게 띄운다 */
+.place__main > .place__section {
+  margin-top: 56px;
+}
+
+/* 사진이 없으면 다음 내용이 맨 위에 온다 */
+.place__layout .place__section:first-child {
   margin-top: 0;
 }
 
@@ -268,51 +286,37 @@ watch(
   font-size: 22px;
 }
 
-.place__overview {
-  margin-top: 10px;
+.place__more {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.place__more-link {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-width: 68ch;
+  height: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+  color: inherit;
+  text-decoration: none;
 }
 
-.place__note {
-  margin-top: 10px;
-  color: var(--c-muted);
+.place__more-link:hover {
+  background: var(--c-tint-1);
 }
 
-.place__info {
-  margin: 10px 0 0;
+.place__more-name {
+  font-weight: 700;
 }
 
-.place__row {
-  display: grid;
-  grid-template-columns: 5.5em minmax(0, 1fr);
-  gap: 4px 12px;
-  padding-block: 10px;
-  border-bottom: 1px solid var(--c-line);
-}
-
-.place__row:first-child {
-  border-top: 1px solid var(--c-line);
-}
-
-.place__row dt {
+.place__more-desc {
   color: var(--c-muted);
   font-size: var(--fs-sub);
-  padding-top: 1px;
-}
-
-.place__row dd {
-  margin: 0;
-  min-width: 0;
-}
-
-.place__link {
-  display: inline-block;
-  padding-block: 10px;
-  margin-block: -10px;
-  overflow-wrap: anywhere;
 }
 
 .place__map {

@@ -126,7 +126,12 @@ src/
   백엔드에 `GEMINI_API_KEY`와 `TMAP_APP_KEY`가 있어야 하고, 회원마다 하루 10번까지 쓸 수 있다.
 - 대화 요약 `src/components/chat/ChatSummaryDialog.vue`: 메시지가 외부 AI(Google Gemini)로 나가므로 안내를 먼저 보이고 "요약하기"를 눌러야 요청한다.
   회원마다 하루 10번까지 쓸 수 있고, 이 요청의 타임아웃은 60초다. 결과는 브라우저에 저장하지 않아 닫으면 사라진다.
-- 관광지 상세의 "이 장소로 코스 만들기"는 `/courses/new?spotId={spotId}`로 간다.
+- 관광지 상세는 관광공사 사진, 소개글 원문, 이용 정보로 시작한다. 회원이 "AI로 한눈에 보기"를 누르면 근처 장소를 펼치고
+  `useSpotGuide()`로 받은 AI 소개(한 줄 소개, 즐길 거리, 추천 대상)를 채운다. 실패하면 원문과 다시 시도 버튼을 보여 준다.
+  한 번 펼친 장소는 `openedSpots.js`가 회원별로 localStorage에 기억해 다시 들어와도 펼친 채로 보인다.
+- 관광지 사진(`SpotGallery.vue`)은 한 장씩 넘겨 보고 자르지 않는다. TourAPI가 주는 `_image2_`(폭 940px)를 먼저 보이고, 같은 이름의 원본 `_image1_`이 있고 더 크면 바꾼다(`SpotPhoto.vue`).
+- 네이버 후기·검색 링크는 `src/utils/naver.js`가 장소 이름과 지역으로 만든다. API 키는 쓰지 않는다.
+- 관광지 상세의 "이 장소로 코스 만들기"는 `/courses/new?spotId={spotId}`로 간다. 근처 장소를 함께 고르면 `spotId`를 여러 번 붙인다(고른 순서).
   코스 편집 화면은 이 쿼리를 받으면 `getTourSpot(spotId)` → `tourSpotToStop()`으로 경유지에 넣는다.
 - 둘러보기(`/explore`) 조건은 URL 쿼리 `source`, `sidoCode`, `sigunguCode`, `contentTypeId`, `keyword`, `sort`, `page`로 주고받는다.
   기본값(`ALL`, `latest`, 1쪽 등)은 쿼리에서 뺀다.
