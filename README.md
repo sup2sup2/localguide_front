@@ -116,7 +116,9 @@ src/
   백엔드 `routePolyline`(`[lng, lat]`)은 `src/components/map/geo.js`의 `toLatLngs()`로 바꿔 넘긴다.
 - 장소 검색 패널 `src/components/courses/PlaceSearchPanel.vue`: 코스 편집 밖에서는 `targets`(`[{value, label}]`)로 넣을 곳을 정한다.
   하나만 주면 고르는 칩이 사라진다(노트 쓰기에서 사용).
-- 현지인 노트의 새 사진은 저장을 누를 때 올린다. 미리 올리면 글쓰기를 그만둘 때 서버에 파일이 남는다.
+- 현지인 노트와 투어의 새 사진은 저장을 누를 때 올린다. 미리 올리면 글쓰기를 그만둘 때 서버에 파일이 남는다.
+  투어 사진은 목록에서 한꺼번에 받으므로 긴 변이 1600px보다 크면 `shrinkPhoto()`로 줄여 올린다(gif 제외).
+- 투어 카드(`GuideCard.vue`)는 첫 사진만 받는다. 누르면 `GuidePhotoViewer.vue`가 카드를 채우고, "돌아가기"를 누르면 작은 사진 자리로 줄어든다. 나머지 사진은 넘길 때 받는다.
 - 참가비 결제: 투어 상세(`FeePayment.vue`)가 주문을 만들어 토스 결제창을 열고, 토스가 `/guides/:recruitId/payment/success`나 `fail`로 돌려보낸다.
   `success`에 와도 아직 결제된 것이 아니다. 이 화면이 `POST /payments/confirm`을 불러야 결제된다. 같은 요청은 다시 보내도 한 번만 결제된다.
   결과를 모르는 오류(503, 시간 초과)에서는 새로 결제하게 하지 않고 같은 요청을 다시 보낸다.
