@@ -124,6 +124,8 @@ src/
   직접 고르지 않은 한 자동차로 계산한다. 시간을 보일 때는 `courseModel.js`의 `travelTimeText()`, `totalText()`로 이동 수단을 함께 적는다.
 - 유튜브 영상으로 코스 만들기 `src/components/courses/VideoPlacePanel.vue`: 뽑은 장소를 버튼 한 번으로 저장한다(첫 장소 출발지, 마지막 장소 도착지).
   백엔드에 `GEMINI_API_KEY`와 `TMAP_APP_KEY`가 있어야 하고, 회원마다 하루 10번까지 쓸 수 있다.
+- 대화 요약 `src/components/chat/ChatSummaryDialog.vue`: 메시지가 외부 AI(Google Gemini)로 나가므로 안내를 먼저 보이고 "요약하기"를 눌러야 요청한다.
+  회원마다 하루 10번까지 쓸 수 있고, 이 요청의 타임아웃은 60초다. 결과는 브라우저에 저장하지 않아 닫으면 사라진다.
 - 관광지 상세의 "이 장소로 코스 만들기"는 `/courses/new?spotId={spotId}`로 간다.
   코스 편집 화면은 이 쿼리를 받으면 `getTourSpot(spotId)` → `tourSpotToStop()`으로 경유지에 넣는다.
 - 둘러보기(`/explore`) 조건은 URL 쿼리 `source`, `sidoCode`, `sigunguCode`, `contentTypeId`, `keyword`, `sort`, `page`로 주고받는다.

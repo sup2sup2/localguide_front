@@ -1,6 +1,9 @@
 import { http } from './http'
 import { compactParams } from './params'
 
+/** 대화 요약은 서버가 AI를 기다려 최대 50초쯤 걸리므로 이 요청만 60초까지 기다린다. */
+export const CHAT_SUMMARY_TIMEOUT = 60000
+
 /**
  * @typedef {Object} Room
  * @property {string} roomId
@@ -59,6 +62,17 @@ export function getMessages(roomId, params = {}) {
  */
 export function markRead(roomId, lastReadMessageId) {
   return http.patch(`/chat/rooms/${encodeURIComponent(roomId)}/read`, { lastReadMessageId })
+}
+
+/**
+ * 최근 메시지(최대 300개)를 AI로 요약한다(회원, 하루 10번).
+ * @param {string} roomId
+ * @param {{signal?: AbortSignal}} [options]
+ * @returns {Promise<{summary: string|null, decisions: string[], openQuestions: string[], messageCount: number, hasOlder: boolean, createdAt: string}>}
+ *   요약할 글이 없으면 summary=null, messageCount=0. hasOlder면 더 오래된 메시지는 빠졌다
+ */
+export function summarizeRoom(roomId, { signal } = {}) {
+  return http.post(`/chat/rooms/${encodeURIComponent(roomId)}/summary`, null, { signal, timeout: CHAT_SUMMARY_TIMEOUT })
 }
 
 /**
