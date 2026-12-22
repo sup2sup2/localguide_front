@@ -119,6 +119,8 @@ src/
 - 참가비 결제: 투어 상세(`FeePayment.vue`)가 주문을 만들어 토스 결제창을 열고, 토스가 `/guides/:recruitId/payment/success`나 `fail`로 돌려보낸다.
   `success`에 와도 아직 결제된 것이 아니다. 이 화면이 `POST /payments/confirm`을 불러야 결제된다. 같은 요청은 다시 보내도 한 번만 결제된다.
   결과를 모르는 오류(503, 시간 초과)에서는 새로 결제하게 하지 않고 같은 요청을 다시 보낸다.
+- 코스의 이동 수단 `travelMode`는 `WALK`(도보)나 `CAR`(자동차)이고 코스마다 하나다. 새 코스는 도보가 기본이고, 유튜브 영상으로 바로 등록하면
+  직접 고르지 않은 한 자동차로 계산한다. 시간을 보일 때는 `courseModel.js`의 `travelTimeText()`, `totalText()`로 이동 수단을 함께 적는다.
 - 유튜브 영상으로 코스 만들기 `src/components/courses/VideoPlacePanel.vue`: 뽑은 장소를 버튼 한 번으로 저장한다(첫 장소 출발지, 마지막 장소 도착지).
   백엔드에 `GEMINI_API_KEY`와 `TMAP_APP_KEY`가 있어야 하고, 회원마다 하루 10번까지 쓸 수 있다.
 - 관광지 상세의 "이 장소로 코스 만들기"는 `/courses/new?spotId={spotId}`로 간다.

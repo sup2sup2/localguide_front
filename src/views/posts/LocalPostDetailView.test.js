@@ -68,6 +68,7 @@ const COURSE_POST = {
     departure: { name: '주민센터', lat: 37.592, lng: 126.963 },
     arrival: { name: '빵집', lat: 37.596, lng: 126.958 },
     departureTime: null,
+    travelMode: 'WALK',
     totalDistanceM: 1600,
     totalDurationSec: 2100,
     routePolyline: [
@@ -161,7 +162,7 @@ describe('추천 글 상세', () => {
     vi.mocked(api.getLocalPost).mockResolvedValue(structuredClone(COURSE_POST))
     const { w } = await mountView()
     expect(w.find('aside h2').text()).toBe('부암동 아침 산책')
-    expect(w.find('aside').text()).toContain('1.6km, 약 35분')
+    expect(w.find('aside').text()).toContain('1.6km, 도보 약 35분')
     expect(w.find('aside').text()).toContain('백석동천 터')
     expect(w.findComponent(MapStub).props('polyline')).toEqual([[37.592, 126.963], [37.596, 126.958]])
     expect(w.find('a[href="/courses/5"]').exists()).toBe(true)

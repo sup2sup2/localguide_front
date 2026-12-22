@@ -5,13 +5,13 @@ import { useRouter } from 'vue-router'
 import { deleteLocalPost, getLocalPost } from '@/api/localPosts'
 import { useAuthStore } from '@/stores/auth'
 import { contentTypeName, SOURCE_TAG } from '@/utils/contentTypes'
-import { formatDate, formatDistance, formatDuration } from '@/utils/format'
+import { formatDate } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import CourseStopList from '@/components/courses/CourseStopList.vue'
-import { buildMarkers, courseLegs, sortedStops, toPoint } from '@/components/courses/courseModel'
+import { buildMarkers, courseLegs, sortedStops, toPoint, totalText } from '@/components/courses/courseModel'
 import MapView from '@/components/map/MapView.vue'
 import { isValidLatLng, toLatLngs } from '@/components/map/geo'
 import { useLoader } from '@/components/mypage/useLoader'
@@ -67,11 +67,10 @@ const course = computed(() => {
   const departure = c.departure ? toPoint(c.departure) : null
   const arrival = c.arrival ? toPoint(c.arrival) : null
   const stops = sortedStops(c)
-  const duration = formatDuration(c.totalDurationSec)
   return {
     to: `/courses/${encodeURIComponent(c.courseId)}`,
     title: c.title,
-    summary: [formatDistance(c.totalDistanceM), duration && `약 ${duration}`].filter(Boolean).join(', '),
+    summary: totalText(c),
     departure,
     arrival,
     stops,

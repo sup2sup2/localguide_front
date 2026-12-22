@@ -8,11 +8,12 @@ const VIDEO_TIMEOUT = 200000
 /**
  * @typedef {{name?: string, lat: number, lng: number}} Point
  * @typedef {{sourceType: 'TOUR_API'|'TMAP', externalPlaceId: string, placeName: string, address?: string|null, lat: number, lng: number, legDistanceM?: number, legDurationSec?: number}} StopReq
- * @typedef {{departure: Point, arrival: Point, departureTime: string, stops: Array<{lat: number, lng: number}>}} RouteReq
+ * @typedef {'CAR'|'WALK'} TravelMode 이동 수단. 보내지 않으면 서버는 CAR로 본다
+ * @typedef {{departure: Point, arrival: Point, departureTime: string, travelMode?: TravelMode, stops: Array<{lat: number, lng: number}>}} RouteReq
  *   departureTime은 "YYYY-MM-DDTHH:mm:ss"(utils/format.js의 toLocalIsoString)
  * @typedef {{totalDistanceM: number, totalDurationSec: number, legs: Array<{distanceM: number, durationSec: number}>, routePolyline: Array<[number, number]>}} Route
  *   routePolyline은 [lng, lat] 순서. Leaflet에는 [lat, lng]로 뒤집어 넘긴다
- * @typedef {{title: string, departure: Point, arrival: Point, departureTime: string, stops: StopReq[], totalDistanceM?: number, totalDurationSec?: number, routePolyline?: Array<[number, number]>}} CourseReq
+ * @typedef {{title: string, departure: Point, arrival: Point, departureTime: string, travelMode?: TravelMode, stops: StopReq[], totalDistanceM?: number, totalDurationSec?: number, routePolyline?: Array<[number, number]>}} CourseReq
  * @typedef {Object} Course
  * @property {string} courseId
  * @property {string} title
@@ -20,6 +21,7 @@ const VIDEO_TIMEOUT = 200000
  * @property {Point} departure
  * @property {Point} arrival
  * @property {string|null} departureTime 작성자가 아니면 null
+ * @property {TravelMode} travelMode
  * @property {number|null} totalDistanceM
  * @property {number|null} totalDurationSec
  * @property {Array<[number, number]>|null} routePolyline
@@ -39,7 +41,7 @@ export function searchTmapPlaces({ keyword, page = 1 }, { signal } = {}) {
 }
 
 /**
- * 경유지 순서 최적화(회원, stops 2~10).
+ * 경유지 순서 최적화(회원, stops 2~10). 도보는 서버가 직선거리로 추천한다.
  * @param {RouteReq} body
  * @param {{signal?: AbortSignal}} [options]
  * @returns {Promise<{stopOrder: number[], route: Route}>} stopOrder는 요청 stops의 0부터 인덱스

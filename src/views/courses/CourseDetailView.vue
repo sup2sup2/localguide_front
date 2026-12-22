@@ -10,7 +10,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import CourseStopList from '@/components/courses/CourseStopList.vue'
-import { buildMarkers, courseLegs, sortedStops, toPoint } from '@/components/courses/courseModel'
+import { buildMarkers, courseLegs, sortedStops, toPoint, travelModeLabel } from '@/components/courses/courseModel'
 import MapView from '@/components/map/MapView.vue'
 import { toLatLngs } from '@/components/map/geo'
 
@@ -46,6 +46,8 @@ const facts = computed(() => {
   const c = course.value
   if (!c) return []
   const list = []
+  const mode = travelModeLabel(c.travelMode)
+  if (mode) list.push({ term: '이동 수단', value: mode })
   const d = formatDistance(c.totalDistanceM)
   if (d) list.push({ term: '총 거리', value: d })
   const t = formatDuration(c.totalDurationSec)
@@ -154,7 +156,7 @@ async function onDelete() {
           <MapView :markers="markers" :polyline="polyline" :height="420" label="코스 지도" />
         </div>
         <section class="detail__route" aria-labelledby="route-title">
-          <h2 id="route-title" class="detail__route-title">걷는 순서</h2>
+          <h2 id="route-title" class="detail__route-title">코스 순서</h2>
           <CourseStopList class="detail__stops" :departure="departure" :arrival="arrival" :stops="stops" :legs="legs" />
         </section>
       </div>

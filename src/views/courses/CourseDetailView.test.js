@@ -34,6 +34,7 @@ const COURSE = {
   departure: { name: '부암동 주민센터', lat: 37.592, lng: 126.963 },
   arrival: { name: '능금나무길 빵집', lat: 37.596, lng: 126.958 },
   departureTime: '2026-12-21T09:00:00',
+  travelMode: 'WALK',
   totalDistanceM: 1600,
   totalDurationSec: 2100,
   routePolyline: [
@@ -110,6 +111,7 @@ describe('CourseDetailView', () => {
     expect(w.find('h1').text()).toBe('부암동 아침 산책')
     expect(document.title).toBe('부암동 아침 산책 | Masil')
     const facts = w.find('.facts').text()
+    expect(facts).toContain('이동 수단도보')
     expect(facts).toContain('1.6km')
     expect(facts).toContain('약 35분')
     expect(facts).toContain('2곳')

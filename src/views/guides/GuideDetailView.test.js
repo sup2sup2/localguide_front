@@ -43,7 +43,7 @@ const RECRUIT = {
 }
 const COURSE = {
   courseId: '5', title: '부암동 아침 산책', departure: { name: '주민센터', lat: 37.592, lng: 126.963 },
-  arrival: { name: '빵집', lat: 37.596, lng: 126.958 }, totalDistanceM: 1600, totalDurationSec: 2100, routePolyline: [[126.963, 37.592]], stops: [],
+  arrival: { name: '빵집', lat: 37.596, lng: 126.958 }, travelMode: 'CAR', totalDistanceM: 1600, totalDurationSec: 2100, routePolyline: [[126.963, 37.592]], stops: [],
 }
 const application = (over) => ({
   applicationId: '1', userId: '9', nickname: '산책가', message: '둘이 가요', status: 'PENDING', paymentStatus: null,
@@ -111,7 +111,8 @@ describe('투어 상세', () => {
     expect(w.find('h1').text()).toBe('성곽길 산책')
     expect(w.find('.facts').text()).toContain('2099.12.25 (금) 10:00')
     expect(w.find('.facts').text()).toContain('4명 중 1명 확정')
-    expect(w.find('.guide-course').text()).toContain('1.6km, 약 35분')
+    expect(w.find('.guide-course').text()).toContain('1.6km, 자동차 약 35분')
+    expect(w.find('.guide-course h2').text()).toBe('함께 둘러볼 코스')
     expect(w.findAll('a[href="/login?redirect=/guides/3"]').map((a) => a.text())).toEqual(['로그인하고 신청하기', '로그인하고 문의하기'])
     expect(button(w, '투어 취소')).toBeUndefined()
     expect(api.getGuideRecruit).toHaveBeenCalledTimes(1)

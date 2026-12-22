@@ -55,6 +55,7 @@ describe('CourseListView', () => {
         departureName: '부암동 주민센터',
         arrivalName: '능금나무길 빵집',
         stopCount: 2,
+        travelMode: 'WALK',
         totalDurationSec: 2100,
         createdAt: '2026-12-20T09:00:00',
       },
@@ -65,7 +66,7 @@ describe('CourseListView', () => {
     expect(card.text()).toContain('부암동 아침 산책')
     expect(card.text()).toContain('부암동 주민센터')
     expect(card.text()).toContain('능금나무길 빵집')
-    expect(card.find('.card__meta').text()).toBe('경유지 2곳, 약 35분, 2026.12.20에 만듦')
+    expect(card.find('.card__meta').text()).toBe('경유지 2곳, 도보 약 35분, 2026.12.20에 만듦')
   })
 
   it('불러오지 못하면 오류와 다시 시도를 보여 준다', async () => {

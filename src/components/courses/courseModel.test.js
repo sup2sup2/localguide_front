@@ -15,6 +15,8 @@ import {
   toInputValue,
   toPoint,
   toStop,
+  totalText,
+  travelTimeText,
   validateCourse,
   withObject,
   withTopic,
@@ -28,10 +30,11 @@ const time = new Date(2026, 11, 21, 9, 0, 0)
 
 describe('buildRouteRequest', () => {
   it('RouteReq 모양으로 만들고 경유지는 좌표만 보낸다', () => {
-    expect(buildRouteRequest({ departure: dep, arrival: arr, departureTime: time, stops: [stopA, stopB] })).toEqual({
+    expect(buildRouteRequest({ departure: dep, arrival: arr, departureTime: time, travelMode: 'WALK', stops: [stopA, stopB] })).toEqual({
       departure: { name: '부암동 주민센터', lat: 37.592, lng: 126.963 },
       arrival: { name: '능금나무길 빵집', lat: 37.596, lng: 126.958 },
       departureTime: '2026-12-21T09:00:00',
+      travelMode: 'WALK',
       stops: [
         { lat: 37.594, lng: 126.961 },
         { lat: 37.595, lng: 126.96 },
@@ -62,11 +65,13 @@ describe('buildCourseRequest', () => {
       departure: dep,
       arrival: arr,
       departureTime: time,
+      travelMode: 'CAR',
       stops: [stopA, stopB],
       route,
     })
     expect(body.title).toBe('부암동 아침 산책')
     expect(body.departureTime).toBe('2026-12-21T09:00:00')
+    expect(body.travelMode).toBe('CAR')
     expect(body.stops).toEqual([
       {
         sourceType: 'TMAP',
@@ -174,6 +179,14 @@ describe('routeKey', () => {
     expect(k1).not.toBe(k2)
     expect(k1).toBe(k3)
   })
+
+  it('이동 수단이 바뀌면 키가 달라지고, 출발 시각은 자동차에서만 본다', () => {
+    const key = (travelMode, departureTime) => routeKey({ departure: dep, arrival: arr, departureTime, travelMode, stops: [stopA] })
+    const later = new Date(2026, 11, 21, 18, 0, 0)
+    expect(key('WALK', time)).not.toBe(key('CAR', time))
+    expect(key('WALK', time)).toBe(key('WALK', later))
+    expect(key('CAR', time)).not.toBe(key('CAR', later))
+  })
 })
 
 describe('validateCourse', () => {
@@ -193,6 +206,21 @@ describe('validateCourse', () => {
     expect(validateCourse({ ...ok, title: '가'.repeat(100) }).title).toBeUndefined()
     expect(validateCourse({ ...ok, departure: { ...dep, name: '가'.repeat(151) } }).departure).toBeTruthy()
     expect(validateCourse({ ...ok, stops: Array.from({ length: 11 }, () => stopA) }).stops).toBeTruthy()
+  })
+})
+
+describe('이동 수단 문구', () => {
+  it('시간 앞에 이동 수단을 붙이고, 모르면 시간만 보인다', () => {
+    expect(travelTimeText({ travelMode: 'WALK', totalDurationSec: 2100 })).toBe('도보 약 35분')
+    expect(travelTimeText({ travelMode: 'CAR', totalDurationSec: 2100 })).toBe('자동차 약 35분')
+    expect(travelTimeText({ totalDurationSec: 2100 })).toBe('약 35분')
+    expect(travelTimeText({ travelMode: 'WALK', totalDurationSec: null })).toBe('')
+  })
+
+  it('totalText는 거리와 시간을 잇고, 없는 값은 뺀다', () => {
+    expect(totalText({ travelMode: 'WALK', totalDistanceM: 1600, totalDurationSec: 2100 })).toBe('1.6km, 도보 약 35분')
+    expect(totalText({ travelMode: 'WALK', totalDistanceM: null, totalDurationSec: null })).toBe('')
+    expect(totalText(null)).toBe('')
   })
 })
 

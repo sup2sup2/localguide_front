@@ -5,7 +5,6 @@ import { getContents } from '@/api/contents'
 import { getMyCourses } from '@/api/users'
 import { useAuthStore } from '@/stores/auth'
 import { CONTENT_TYPE_OPTIONS, SOURCE_OPTIONS } from '@/utils/contentTypes'
-import { formatDuration } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ChipGroup from '@/components/common/ChipGroup.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -15,6 +14,7 @@ import ContentCard from '@/components/contents/ContentCard.vue'
 import SearchForm from '@/components/contents/SearchForm.vue'
 import { toExploreQuery } from '@/components/contents/exploreQuery'
 import { consumeWithdrawalNotice } from '@/components/mypage/withdrawalNotice'
+import { travelTimeText } from '@/components/courses/courseModel'
 import { useLoader } from '@/components/mypage/useLoader'
 
 const router = useRouter()
@@ -65,8 +65,8 @@ function courseRoute(c) {
 function courseMeta(c) {
   const parts = []
   if (typeof c.stopCount === 'number') parts.push(c.stopCount > 0 ? `경유지 ${c.stopCount}곳` : '경유지 없음')
-  const d = formatDuration(c.totalDurationSec)
-  if (d) parts.push(`약 ${d}`)
+  const time = travelTimeText(c)
+  if (time) parts.push(time)
   return parts.join(', ')
 }
 
@@ -186,7 +186,7 @@ onBeforeUnmount(() => {
           <template v-else>
             <h2 id="course-card-title" class="course-card__title">나만의 산책 코스</h2>
             <p class="course-card__desc">
-              가 보고 싶은 곳을 골라 순서대로 이으면, 걷는 길과 걸리는 시간을 계산해 드려요.
+              가 보고 싶은 곳을 골라 순서대로 이으면, 도보나 자동차로 가는 길과 걸리는 시간을 계산해 드려요.
             </p>
             <BaseButton class="course-card__action" to="/courses/new">코스 만들기</BaseButton>
           </template>
