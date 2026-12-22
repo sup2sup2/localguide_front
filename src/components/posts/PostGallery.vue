@@ -1,5 +1,5 @@
 <script setup>
-// 추천 글 사진 슬라이드. 한 장씩 크게 보여 주고 이전·다음으로 넘긴다.
+// 추천 글과 투어 사진 슬라이드. 한 장씩 크게 보여 주고 이전·다음으로 넘긴다.
 // 사진은 볼 때 받는다. 한 번 본 사진은 남겨 두어 다시 넘겨도 새로 받지 않는다.
 import { computed, ref, watch } from 'vue'
 import PostPhoto from './PostPhoto.vue'
@@ -7,7 +7,7 @@ import PostPhoto from './PostPhoto.vue'
 const props = defineProps({
   /** [{ fileId }] */
   images: { type: Array, required: true },
-  /** 대체 문구에 쓸 글 제목 */
+  /** 대체 문구에 쓸 글이나 투어 제목 */
   title: { type: String, required: true },
 })
 

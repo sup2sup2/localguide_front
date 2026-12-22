@@ -98,8 +98,9 @@ describe('요청 본문', () => {
   it('등록: 앞뒤 공백을 빼고 지역을 넣는다', () => {
     expect(buildGuideRequest(FORM, { regionCode: '11110' })).toEqual({
       regionCode: '11110', courseId: null, title: '성곽길 산책', description: '천천히 걸어요',
-      meetingAt: '2026-12-25T10:00:00', meetingPlace: '창의문 앞', maxParticipants: 4, feeAmount: 10000,
+      meetingAt: '2026-12-25T10:00:00', meetingPlace: '창의문 앞', maxParticipants: 4, feeAmount: 10000, fileIds: [],
     })
+    expect(buildGuideRequest(FORM, { regionCode: '11110', fileIds: ['7', '3'] }).fileIds).toEqual(['7', '3'])
   })
 
   it('수정: 일시를 그대로 두면 저장된 초까지 보내고, 바꾸면 새 값을 보낸다', () => {

@@ -4,10 +4,12 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 vi.mock('@/api/users', () => ({ getMyCourses: vi.fn() }))
 vi.mock('@/api/verification', () => ({ getMyVerification: vi.fn() }))
+vi.mock('@/api/files', async (importOriginal) => ({ ...(await importOriginal()), uploadFile: vi.fn(), downloadBlob: vi.fn() }))
 vi.mock('@/api/guideRecruits', () => ({ getGuideRecruit: vi.fn(), createGuideRecruit: vi.fn(), updateGuideRecruit: vi.fn() }))
 
 const { ApiError } = await import('@/api/http')
 const { toLocalIsoString } = await import('@/utils/format')
+const { downloadBlob, uploadFile } = await import('@/api/files')
 const { getMyCourses } = await import('@/api/users')
 const { getMyVerification } = await import('@/api/verification')
 const { createGuideRecruit, getGuideRecruit, updateGuideRecruit } = await import('@/api/guideRecruits')
@@ -50,7 +52,28 @@ async function submit(w) {
   await flushPromises()
 }
 
+const png = (name) => new File(['x'], name, { type: 'image/png' })
+
+/** 파일을 고른 것처럼 사진을 더한다 */
+async function pickPhotos(w, ...files) {
+  const input = w.find('input[type="file"]')
+  Object.defineProperty(input.element, 'files', { value: files, configurable: true })
+  await input.trigger('change')
+}
+async function fillNew(w) {
+  await field(w, '제목').setValue('성곽길 산책')
+  await field(w, '소개').setValue('천천히 걸어요')
+  await field(w, '투어 일시').setValue(NEXT_MONTH)
+  await field(w, '모이는 곳').setValue('창의문 앞')
+}
+
 beforeEach(() => {
+  let previews = 0
+  URL.createObjectURL = vi.fn(() => `blob:${++previews}`)
+  URL.revokeObjectURL = vi.fn()
+  let files = 0
+  vi.mocked(uploadFile).mockReset().mockImplementation(async () => ({ fileId: `f${++files}` }))
+  vi.mocked(downloadBlob).mockReset().mockResolvedValue(new Blob(['x']))
   vi.mocked(getMyCourses).mockReset().mockResolvedValue([{ courseId: '5', title: '부암동 아침 산책' }])
   vi.mocked(getMyVerification).mockReset().mockResolvedValue(VERIFIED)
   vi.mocked(getGuideRecruit).mockReset().mockResolvedValue(RECRUIT)
@@ -99,9 +122,51 @@ describe('투어 열기', () => {
     await submit(w)
     expect(createGuideRecruit).toHaveBeenCalledWith({
       regionCode: '11110', courseId: '5', title: '성곽길 산책', description: '천천히 걸어요',
-      meetingAt: `${NEXT_MONTH}:00`, meetingPlace: '창의문 앞', maxParticipants: 6, feeAmount: 5000,
+      meetingAt: `${NEXT_MONTH}:00`, meetingPlace: '창의문 앞', maxParticipants: 6, feeAmount: 5000, fileIds: [],
     })
     expect(router.currentRoute.value.path).toBe('/guides/8')
+  })
+
+  it('고른 사진은 저장할 때 올리고, 보이는 순서대로 보낸다', async () => {
+    const { w } = await mountAt('/guides/new')
+    await fillNew(w)
+    await pickPhotos(w, png('a.png'), png('b.png'))
+    expect(uploadFile).not.toHaveBeenCalled()
+    await w.find('[aria-label="2번째 사진 앞으로"]').trigger('click')
+    await submit(w)
+    expect(vi.mocked(uploadFile).mock.calls.map(([f, kind]) => [f.name, kind])).toEqual([
+      ['b.png', 'GUIDE_RECRUIT'], ['a.png', 'GUIDE_RECRUIT'],
+    ])
+    expect(vi.mocked(createGuideRecruit).mock.calls[0][0].fileIds).toEqual(['f1', 'f2'])
+  })
+
+  it('투어를 저장하지 못해 다시 누르면 이미 올린 사진은 다시 올리지 않는다', async () => {
+    vi.mocked(createGuideRecruit).mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    const { w } = await mountAt('/guides/new')
+    await fillNew(w)
+    await pickPhotos(w, png('a.png'))
+    await submit(w)
+    await submit(w)
+    expect(uploadFile).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(createGuideRecruit).mock.calls[1][0].fileIds).toEqual(['f1'])
+  })
+
+  it('사진을 올리지 못하면 투어를 저장하지 않고 알린다', async () => {
+    vi.mocked(uploadFile).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    const { w } = await mountAt('/guides/new')
+    await fillNew(w)
+    await pickPhotos(w, png('a.png'))
+    await submit(w)
+    expect(createGuideRecruit).not.toHaveBeenCalled()
+    expect(w.find('.save [role="alert"]').exists()).toBe(true)
+  })
+
+  it('사진만 골랐어도 나가기 전에 묻는다', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const { w, router } = await mountAt('/guides/new')
+    await pickPhotos(w, png('a.png'))
+    await router.push('/guides')
+    expect(confirm).toHaveBeenCalledTimes(1)
   })
 
   it('투어 일시는 1년 안이라고 미리 알리고, 넘으면 보내지 않는다', async () => {
@@ -153,6 +218,16 @@ describe('투어 고치기', () => {
     expect(body).toMatchObject({ title: '새 제목', meetingAt: '2099-12-25T10:00:30', courseId: null })
     expect(body).not.toHaveProperty('regionCode')
     expect(router.currentRoute.value.path).toBe('/guides/3')
+  })
+
+  it('저장된 사진을 보이고, 뺀 사진 없이 새 사진을 더해 보낸다', async () => {
+    vi.mocked(getGuideRecruit).mockResolvedValue({ ...RECRUIT, approvedCount: 1, images: [{ fileId: '7' }, { fileId: '9' }] })
+    const { w } = await mountAt('/guides/3/edit')
+    await w.find('[aria-label="1번째 사진 빼기"]').trigger('click')
+    await pickPhotos(w, png('new.png'))
+    await submit(w)
+    expect(uploadFile).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(updateGuideRecruit).mock.calls[0][1].fileIds).toEqual(['9', 'f1'])
   })
 
   it('승인한 참여자가 있으면 일시·장소·참가비를 잠근다', async () => {
