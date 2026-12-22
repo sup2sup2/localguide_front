@@ -234,6 +234,13 @@ describe('콘텐츠 관리', () => {
     expect(api.deleteContent).toHaveBeenCalledWith('recruit', '7')
   })
 
+  it('번호가 음수인 샘플 글의 댓글도 연다', async () => {
+    vi.mocked(getComments).mockResolvedValue([])
+    await open('/admin/contents?tab=comment&postId=-1')
+    expect(getComments).toHaveBeenCalledWith('-1')
+    expect(router.currentRoute.value.query).toEqual({ tab: 'comment', postId: '-1' })
+  })
+
   it('추천 글을 골라 댓글과 대댓글을 관리한다', async () => {
     const base = { nickname: '마실', hidden: false, createdAt: '2026-12-11T09:00:00', replies: [] }
     vi.mocked(getComments).mockResolvedValue([
