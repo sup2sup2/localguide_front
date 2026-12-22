@@ -110,8 +110,9 @@ src/
 
 ## 화면 간 약속
 
-- 공용 지도 `src/components/map/MapView.vue`: `markers`(`[{lat, lng, label?, title?, variant?: 'default'|'start'|'end'}]`),
+- 공용 지도 `src/components/map/MapView.vue`: `markers`(`[{lat, lng, label?, name?, title?, variant?: 'default'|'start'|'end'}]`),
   `polyline`(`[[lat, lng], ...]` Leaflet 순서), `height`, `fitPadding`, `label`(지도 영역 이름).
+  `label`은 핀 안의 글자, `name`은 핀 옆에 늘 보이는 장소 이름이다. 이름이 겹치면 지도가 빈 쪽으로 옮기고, 자리가 없으면 숨긴다.
   백엔드 `routePolyline`(`[lng, lat]`)은 `src/components/map/geo.js`의 `toLatLngs()`로 바꿔 넘긴다.
 - 장소 검색 패널 `src/components/courses/PlaceSearchPanel.vue`: 코스 편집 밖에서는 `targets`(`[{value, label}]`)로 넣을 곳을 정한다.
   하나만 주면 고르는 칩이 사라진다(노트 쓰기에서 사용).

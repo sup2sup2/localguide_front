@@ -1,6 +1,7 @@
 <script setup>
 // 공용 지도 (Leaflet + OpenStreetMap 타일, 키 불필요).
-// - markers: [{ lat, lng, label?, title?, variant?: 'default'|'start'|'end' }]
+// - markers: [{ lat, lng, label?, name?, title?, variant?: 'default'|'start'|'end' }]
+//   label은 핀 안의 글자, name은 핀 옆에 늘 보이는 장소 이름, title은 마우스를 올리면 보이는 설명이다.
 // - polyline: [[lat, lng], ...] Leaflet 순서. 백엔드 routePolyline([lng, lat])은 geo.js의 toLatLngs로 바꿔서 넘긴다.
 // - 마커·경로가 바뀌면 전체가 보이게 맞춘다. 점이 하나면 DEFAULT_SINGLE_ZOOM으로 가운데 둔다.
 // - 지도 내용은 화면의 텍스트(주소, 경유지 목록)로도 따로 보여 준다는 전제다.
@@ -14,8 +15,8 @@ const props = defineProps({
   polyline: { type: Array, default: () => [] },
   /** 숫자면 px */
   height: { type: [Number, String], default: 320 },
-  /** fitBounds 여백(px) */
-  fitPadding: { type: Number, default: 32 },
+  /** fitBounds 여백(px). 위쪽은 출발·도착 핀이 잘리지 않게 더 둔다 */
+  fitPadding: { type: Number, default: 24 },
   /** 지도 영역 이름(role=region) */
   label: { type: String, default: '지도' },
 })
@@ -27,11 +28,19 @@ const DEFAULT_ZOOM = 11
 const DEFAULT_SINGLE_ZOOM = 16
 const MAX_FIT_ZOOM = 17
 const PIN_SIZE = 30
+/** 출발·도착 핀은 끝이 자리를 가리키도록 위로 올라가 있다(핀 높이 + 꼬리, MapView의 CSS와 맞춘다) */
+const FLAG_HEIGHT = 38
+/** 장소 이름을 놓아 보는 순서 */
+const NAME_SIDES = ['bottom', 'right', 'left', 'top']
+/** 휠이 이만큼(ms) 멈췄다가 다시 구르면 새로 굴린 것으로 본다 */
+const WHEEL_GAP_MS = 300
 
 const el = ref(null)
 let map = null
 let layer = null
 let resizeObserver = null
+let lastWheelAt = -Infinity
+let wheelZooms = false
 
 const style = computed(() => ({
   height: typeof props.height === 'number' ? `${props.height}px` : props.height,
@@ -54,12 +63,16 @@ function validLine() {
   )
 }
 
+function variantOf(marker) {
+  return ['start', 'end'].includes(marker.variant) ? marker.variant : 'default'
+}
+
 function pinIcon(marker) {
-  const variant = ['start', 'end'].includes(marker.variant) ? marker.variant : 'default'
   const label = marker.label === undefined || marker.label === null ? '' : escapeHtml(marker.label)
+  const name = marker.name ? `<span class="masil-pin__name">${escapeHtml(marker.name)}</span>` : ''
   return L.divIcon({
     className: 'masil-pin-icon',
-    html: `<span class="masil-pin masil-pin--${variant}" aria-hidden="true">${label}</span>`,
+    html: `<span class="masil-pin masil-pin--${variantOf(marker)}" aria-hidden="true">${label}${name}</span>`,
     iconSize: [PIN_SIZE, PIN_SIZE],
     iconAnchor: [PIN_SIZE / 2, PIN_SIZE / 2],
   })
@@ -88,13 +101,16 @@ function render() {
       icon: pinIcon(m),
       // 마커를 눌러도 하는 일이 없으므로 탭 이동 대상에서 뺀다
       keyboard: false,
-      zIndexOffset: m.variant === 'end' ? 1000 : i,
+      zIndexOffset: variantOf(m) === 'default' ? i : 1000,
     })
-    if (m.title) marker.bindTooltip(tooltipContent(m.title), { direction: 'top', offset: [0, -PIN_SIZE / 2] })
+    const pinTop = variantOf(m) === 'default' ? PIN_SIZE / 2 : FLAG_HEIGHT
+    if (m.title) marker.bindTooltip(tooltipContent(m.title), { direction: 'top', offset: [0, -pinTop] })
     marker.addTo(layer)
   })
 
   fitView(markers, line)
+  // 처음에는 지도의 moveend가 끝난 뒤에 마커가 생긴다
+  placeNames()
 }
 
 /** 마커와 경로가 모두 보이게 맞춘다. 점이 하나면 그 점을 가운데 둔다. */
@@ -107,21 +123,69 @@ function fitView(markers = validMarkers(), line = validLine()) {
     map.setView(points[0], DEFAULT_SINGLE_ZOOM)
   } else {
     map.fitBounds(L.latLngBounds(points), {
-      padding: [props.fitPadding, props.fitPadding],
+      paddingTopLeft: [props.fitPadding, props.fitPadding + FLAG_HEIGHT - PIN_SIZE / 2],
+      paddingBottomRight: [props.fitPadding, props.fitPadding],
       maxZoom: MAX_FIT_ZOOM,
     })
   }
 }
 
+function overlaps(a, b) {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
+/**
+ * 장소 이름을 다른 핀·이름·지도 버튼과 겹치지 않는 쪽에 놓는다. 되도록 지도 안에 다 보이는 쪽을 고른다.
+ * 자리가 없으면 숨긴다. 확대하면 자리가 나고, 핀에 마우스를 올리면 툴팁으로도 볼 수 있다.
+ */
+function placeNames() {
+  if (!el.value) return
+  const frame = el.value.getBoundingClientRect()
+  const inFrame = (r) =>
+    r.left >= frame.left && r.right <= frame.right && r.top >= frame.top && r.bottom <= frame.bottom
+  // 확대 버튼과 출처 표기도 가리지 않는다
+  const taken = [...el.value.querySelectorAll('.masil-pin, .leaflet-control')].map((e) => e.getBoundingClientRect())
+  const names = [...el.value.querySelectorAll('.masil-pin__name')]
+  const isStop = (name) => name.parentElement.classList.contains('masil-pin--default')
+  // 출발·도착 이름이 먼저 자리를 잡는다
+  for (const name of [...names.filter((n) => !isStop(n)), ...names.filter(isStop)]) {
+    const free = NAME_SIDES.map((side) => {
+      name.dataset.side = side
+      return { side, rect: name.getBoundingClientRect() }
+    }).filter(({ rect }) => !taken.some((t) => overlaps(t, rect)))
+    const spot = free.find(({ rect }) => inFrame(rect)) ?? free[0]
+    name.classList.toggle('is-hidden', !spot)
+    if (!spot) continue
+    name.dataset.side = spot.side
+    taken.push(spot.rect)
+  }
+}
+
+/**
+ * 지도 위에서 굴리기 시작한 휠만 지도를 확대·축소한다.
+ * 페이지를 내리다가 지도가 커서 밑으로 들어온 경우에는 휠을 지도에 넘기지 않아 스크롤이 이어진다.
+ * 브라우저가 이미 페이지 스크롤에 쓴 휠은 취소할 수 없는(cancelable이 false) 이벤트로 온다.
+ */
+function onWheel(e) {
+  const onMap = !!el.value?.contains(e.target)
+  if (e.timeStamp - lastWheelAt > WHEEL_GAP_MS) wheelZooms = onMap && e.cancelable
+  lastWheelAt = e.timeStamp
+  if (onMap && !wheelZooms) e.stopPropagation()
+}
+
 onMounted(() => {
   map = L.map(el.value, {
-    scrollWheelZoom: false, // 페이지 스크롤을 방해하지 않는다
+    scrollWheelZoom: true, // 어떤 휠을 받을지는 onWheel에서 거른다
     zoomControl: true,
     attributionControl: true,
   })
   L.tileLayer(TILE_URL, { attribution: ATTRIBUTION, maxZoom: 19 }).addTo(map)
   layer = L.layerGroup().addTo(map)
+  // 확대·축소가 끝나도 moveend가 온다
+  map.on('moveend', placeNames)
   render()
+  // 지도(Leaflet)보다 먼저 받아야 거를 수 있다
+  window.addEventListener('wheel', onWheel, { capture: true, passive: true })
 
   // 부모 레이아웃이 바뀌어 크기가 달라지면 타일을 다시 맞춘다.
   // 숨겨진 자리(폭·높이 0)에서 마운트됐다가 보이게 되면 그때 다시 전체가 보이게 맞춘다(접힘, 탭 안 지도).
@@ -142,6 +206,7 @@ onMounted(() => {
 watch(() => [props.markers, props.polyline], render, { deep: true })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('wheel', onWheel, { capture: true })
   resizeObserver?.disconnect()
   resizeObserver = null
   map?.remove()
@@ -190,12 +255,103 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 4px rgba(34, 48, 43, 0.35);
 }
 
+/* 출발·도착: 글자가 든 말풍선. 꼬리 끝이 그 자리를 가리킨다 */
+.masil-pin--start,
 .masil-pin--end {
-  background: var(--c-mustard);
+  --pin-bg: var(--c-pine-dark);
+  position: absolute;
+  left: 50%;
+  bottom: calc(50% + 8px);
+  transform: translateX(-50%);
+  width: max-content;
+  min-width: 48px;
+  padding: 0 11px;
+  border-radius: 15px;
+  background: var(--pin-bg);
+  font-size: 14px;
+}
+
+.masil-pin--end {
+  --pin-bg: var(--c-mustard);
   color: var(--c-ink);
 }
 
-.masil-pin--start {
-  background: var(--c-pine-dark);
+.masil-pin--start::before,
+.masil-pin--end::before,
+.masil-pin--start::after,
+.masil-pin--end::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-style: solid;
+  border-color: transparent;
+  border-bottom-width: 0;
+}
+
+/* 흰 테두리 */
+.masil-pin--start::before,
+.masil-pin--end::before {
+  top: 100%;
+  border-width: 10px 9px 0;
+  border-top-color: var(--c-white);
+}
+
+.masil-pin--start::after,
+.masil-pin--end::after {
+  top: calc(100% - 1px);
+  border-width: 8px 7px 0;
+  border-top-color: var(--pin-bg);
+}
+
+.masil-pin__name {
+  --gap: 5px;
+  position: absolute;
+  max-width: 132px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--c-ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 1px 3px rgba(34, 48, 43, 0.25);
+}
+
+.masil-pin__name,
+.masil-pin__name[data-side='bottom'] {
+  top: calc(100% + var(--gap));
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* 꼬리와 자리를 가리지 않게 더 내린다 */
+.masil-pin--start .masil-pin__name,
+.masil-pin--end .masil-pin__name {
+  --gap: 13px;
+}
+
+.masil-pin__name[data-side='top'] {
+  top: auto;
+  bottom: calc(100% + 5px);
+}
+
+.masil-pin__name[data-side='right'],
+.masil-pin__name[data-side='left'] {
+  top: 50%;
+  left: calc(100% + 5px);
+  transform: translateY(-50%);
+}
+
+.masil-pin__name[data-side='left'] {
+  left: auto;
+  right: calc(100% + 5px);
+}
+
+.masil-pin__name.is-hidden {
+  visibility: hidden;
 }
 </style>

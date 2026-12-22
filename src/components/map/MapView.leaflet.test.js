@@ -40,4 +40,17 @@ describe('MapView (실제 Leaflet)', () => {
     expect(pin.textContent).toBe('<b>2</b>')
     expect(pin.querySelector('b')).toBeNull()
   })
+
+  it('장소 이름은 핀 옆에 바로 보이고, 태그가 섞여도 글자로만 들어간다', () => {
+    const name = '<img src=x onerror="window.__xss=1">통인시장'
+    wrapper = mount(MapView, {
+      props: { markers: [{ lat: 37.5, lng: 126.9, label: '출발', name, variant: 'start' }] },
+      attachTo: document.body,
+    })
+    const el = wrapper.element.querySelector('.masil-pin--start .masil-pin__name')
+    expect(el.textContent).toBe(name)
+    expect(el.dataset.side).toBe('bottom')
+    expect(el.querySelector('img')).toBeNull()
+    expect(window.__xss).toBeUndefined()
+  })
 })

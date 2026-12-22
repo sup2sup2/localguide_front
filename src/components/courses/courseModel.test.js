@@ -243,12 +243,22 @@ describe('기타', () => {
 
   it('buildMarkers는 출발 start, 경유지 번호, 도착 end', () => {
     const m = buildMarkers({ departure: dep, arrival: arr, stops: [stopA, stopB] })
-    expect(m.map((x) => [x.variant, x.label])).toEqual([
-      ['start', undefined],
-      ['default', '1'],
-      ['default', '2'],
-      ['end', undefined],
+    expect(m.map((x) => [x.variant, x.label, x.name])).toEqual([
+      ['start', '출발', '부암동 주민센터'],
+      ['default', '1', '백석동천 터'],
+      ['default', '2', '백사실계곡'],
+      ['end', '도착', '능금나무길 빵집'],
     ])
+    expect(m[3].title).toBe('도착: 능금나무길 빵집')
+  })
+
+  it('buildMarkers는 출발지로 돌아오는 코스의 핀을 하나로 합친다', () => {
+    const m = buildMarkers({ departure: dep, arrival: { ...dep }, stops: [stopA] })
+    expect(m.map((x) => [x.variant, x.label])).toEqual([
+      ['start', '출발·도착'],
+      ['default', '1'],
+    ])
+    expect(buildMarkers({ departure: null, arrival: arr, stops: [] }).map((x) => x.label)).toEqual(['도착'])
   })
 })
 
