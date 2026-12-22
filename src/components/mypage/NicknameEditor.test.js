@@ -80,6 +80,9 @@ describe('nickname 규칙', () => {
     expect(isValidNickname('마')).toBe(false)
     expect(isValidNickname('마실 회원')).toBe(false)
     expect(isValidNickname('마실회원#1')).toBe(false)
+    expect(isValidNickname('ㅋㅋㅠㅠ')).toBe(true) // 낱자
+    expect(isValidNickname('마실\u3164')).toBe(false) // 보이지 않는 한글 채움 문자
+    expect(isValidNickname('마실'.normalize('NFD'))).toBe(false) // 겉모습이 같은 조합용 자모
     expect(nicknameProblem('a!')).toContain('한글, 영문, 숫자만')
     expect(nicknameProblem('a')).toContain('2자 이상')
   })

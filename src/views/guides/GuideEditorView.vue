@@ -1,7 +1,7 @@
 <script setup>
 // 투어 열기(/guides/new)와 고치기(/guides/:recruitId/edit). 회원 전용.
 // - 쓰기는 유효한 현지인 인증이 있어야 하고, 인증한 동네의 글만 쓸 수 있다.
-// - 고칠 때는 동네를 바꿀 수 없다. 인증이 만료돼도 내 글은 고칠 수 있고, 취소한 글은 고칠 수 없다.
+// - 고칠 때는 동네를 바꿀 수 없다. 인증이 만료돼도 내 글은 고칠 수 있고, 취소했거나 시작한 투어는 고칠 수 없다.
 // - 승인한 참여자가 있으면 일시·장소·참가비를 잠그고, 정원은 승인 인원까지만 줄일 수 있다.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
@@ -16,10 +16,12 @@ import { textLength } from '@/components/courses/courseModel'
 import {
   DESCRIPTION_MAX,
   FEE_MAX,
+  MEETING_YEARS_MAX,
   PARTICIPANTS_MAX,
   TITLE_MAX,
   buildGuideRequest,
   emptyGuideForm,
+  isActive,
   toGuideForm,
   validateGuide,
 } from '@/components/guides/guideModel'
@@ -152,7 +154,7 @@ async function prepareEdit(isCurrent) {
     router.replace(detailPath.value)
     return
   }
-  if (r.status === 'CANCELED') {
+  if (!isActive(r)) {
     phase.value = 'blocked'
     return
   }
@@ -208,7 +210,7 @@ watch(() => props.recruitId, init, { immediate: true })
 
     <section v-else-if="phase === 'blocked'" class="editor__state" aria-labelledby="blocked-title">
       <h2 id="blocked-title" class="editor__state-title">고칠 수 없는 투어예요</h2>
-      <p class="muted">취소했거나, 지워졌거나, 내가 연 투어가 아니에요.</p>
+      <p class="muted">취소했거나, 이미 시작했거나, 지워졌거나, 내가 연 투어가 아니에요.</p>
       <BaseButton to="/guides" variant="secondary">투어 목록 보기</BaseButton>
     </section>
 
@@ -261,13 +263,14 @@ watch(() => props.recruitId, init, { immediate: true })
         <div class="field">
           <label :for="idOf('meetingAt')" class="field__label">투어 일시</label>
           <input
-            v-bind="fieldAttrs('meetingAt')"
+            v-bind="fieldAttrs('meetingAt', { hint: !locked })"
             v-model="form.meetingAt"
             type="datetime-local"
             step="60"
             class="input field__input field__input--short"
             :disabled="locked"
           />
+          <p v-if="!locked" :id="idOf('meetingAt-hint')" class="field__hint">지금부터 {{ MEETING_YEARS_MAX }}년 안으로 정해 주세요.</p>
           <p v-if="errors.meetingAt" :id="idOf('meetingAt-error')" class="field__error" role="alert">{{ errors.meetingAt }}</p>
         </div>
         <div class="field">

@@ -7,6 +7,7 @@ vi.mock('@/api/verification', () => ({ getMyVerification: vi.fn() }))
 vi.mock('@/api/guideRecruits', () => ({ getGuideRecruit: vi.fn(), createGuideRecruit: vi.fn(), updateGuideRecruit: vi.fn() }))
 
 const { ApiError } = await import('@/api/http')
+const { toLocalIsoString } = await import('@/utils/format')
 const { getMyCourses } = await import('@/api/users')
 const { getMyVerification } = await import('@/api/verification')
 const { createGuideRecruit, getGuideRecruit, updateGuideRecruit } = await import('@/api/guideRecruits')
@@ -24,6 +25,9 @@ const RECRUIT = {
   description: '천천히 걸어요', meetingAt: '2099-12-25T10:00:30', meetingPlace: '창의문 앞', maxParticipants: 4,
   approvedCount: 0, feeAmount: 10000, status: 'OPEN', course: { courseId: '5' },
 }
+
+/** 한 달 뒤. 투어 일시는 지금부터 1년 안이어야 한다. */
+const NEXT_MONTH = toLocalIsoString(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)).slice(0, 16)
 
 async function mountAt(path) {
   const router = createRouter({
@@ -87,7 +91,7 @@ describe('투어 열기', () => {
     expect(w.text()).toContain('서울특별시 종로구 투어예요.')
     await field(w, '제목').setValue('성곽길 산책')
     await field(w, '소개').setValue('천천히 걸어요')
-    await field(w, '투어 일시').setValue('2099-12-25T10:00')
+    await field(w, '투어 일시').setValue(NEXT_MONTH)
     await field(w, '모이는 곳').setValue('창의문 앞')
     await field(w, '정원(명)').setValue('6')
     await field(w, '한 사람 참가비(원)').setValue('5000')
@@ -95,9 +99,23 @@ describe('투어 열기', () => {
     await submit(w)
     expect(createGuideRecruit).toHaveBeenCalledWith({
       regionCode: '11110', courseId: '5', title: '성곽길 산책', description: '천천히 걸어요',
-      meetingAt: '2099-12-25T10:00:00', meetingPlace: '창의문 앞', maxParticipants: 6, feeAmount: 5000,
+      meetingAt: `${NEXT_MONTH}:00`, meetingPlace: '창의문 앞', maxParticipants: 6, feeAmount: 5000,
     })
     expect(router.currentRoute.value.path).toBe('/guides/8')
+  })
+
+  it('투어 일시는 1년 안이라고 미리 알리고, 넘으면 보내지 않는다', async () => {
+    const { w } = await mountAt('/guides/new')
+    const meetingAt = field(w, '투어 일시')
+    expect(w.find(`#${meetingAt.attributes('aria-describedby')}`).text()).toContain('1년 안')
+    await field(w, '제목').setValue('성곽길 산책')
+    await field(w, '소개').setValue('천천히 걸어요')
+    await meetingAt.setValue('2099-12-25T10:00')
+    await field(w, '모이는 곳').setValue('창의문 앞')
+    await submit(w)
+    expect(createGuideRecruit).not.toHaveBeenCalled()
+    expect(w.findAll('.field__error').map((e) => e.text())).toEqual(['지금부터 1년 안의 시각을 골라 주세요.'])
+    expect(document.activeElement).toBe(meetingAt.element)
   })
 
   it('저장하지 못하면 입력을 남기고 알린다', async () => {
@@ -105,7 +123,7 @@ describe('투어 열기', () => {
     const { w } = await mountAt('/guides/new')
     await field(w, '제목').setValue('성곽길 산책')
     await field(w, '소개').setValue('천천히 걸어요')
-    await field(w, '투어 일시').setValue('2099-12-25T10:00')
+    await field(w, '투어 일시').setValue(NEXT_MONTH)
     await field(w, '모이는 곳').setValue('창의문 앞')
     await submit(w)
     expect(w.find('.save [role="alert"]').text()).toContain('현지인 인증이 필요해요')
@@ -162,11 +180,25 @@ describe('투어 고치기', () => {
     expect(field(w, '제목').element.value).toBe('새 제목')
   })
 
-  it('취소한 글은 고칠 수 없고, 남의 글이면 상세로 보낸다', async () => {
-    vi.mocked(getGuideRecruit).mockResolvedValue({ ...RECRUIT, status: 'CANCELED' })
+  it.each([
+    ['취소한', { status: 'CANCELED' }],
+    ['이미 시작한', { status: 'CLOSED', meetingAt: '2020-12-25T10:00:00' }],
+  ])('%s 투어는 고칠 수 없다', async (_name, over) => {
+    vi.mocked(getGuideRecruit).mockResolvedValue({ ...RECRUIT, ...over })
     const { w } = await mountAt('/guides/3/edit')
     expect(w.text()).toContain('고칠 수 없는 투어예요')
-    wrapper.unmount()
+    expect(w.text()).toContain('이미 시작했거나')
+    expect(w.find('form').exists()).toBe(false)
+  })
+
+  it('고치는 사이 투어가 시작됐으면 저장하지 못했다고 알린다', async () => {
+    vi.mocked(updateGuideRecruit).mockRejectedValue(new ApiError(409, 'RECRUIT_NOT_OPEN', 'x'))
+    const { w } = await mountAt('/guides/3/edit')
+    await submit(w)
+    expect(w.find('.save [role="alert"]').text()).toContain('이미 시작한 투어')
+  })
+
+  it('남의 글이면 상세로 보낸다', async () => {
     vi.mocked(getGuideRecruit).mockResolvedValue({ ...RECRUIT, editable: false })
     const { router } = await mountAt('/guides/3/edit')
     expect(router.currentRoute.value.path).toBe('/guides/3')

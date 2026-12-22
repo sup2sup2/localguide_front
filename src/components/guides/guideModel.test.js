@@ -81,10 +81,15 @@ describe('저장 전 확인', () => {
     }
   })
 
-  it('고칠 때: 일시를 바꾸지 않았으면 지난 시각도 되고, 정원은 승인 인원보다 줄일 수 없다', () => {
-    const later = new Date(2026, 11, 26)
+  it('투어 일시는 지금부터 1년 안이어야 한다', () => {
+    expect(validateGuide({ ...FORM, meetingAt: '2027-12-21T12:00' }, { now: NOW })).toEqual({})
+    expect(validateGuide({ ...FORM, meetingAt: '2027-12-21T12:01' }, { now: NOW }).meetingAt).toContain('1년 안')
+  })
+
+  it('고칠 때: 바꾸지 않은 일시는 다시 검사하지 않고, 정원은 승인 인원보다 줄일 수 없다', () => {
+    const farAway = { ...RECRUIT, meetingAt: '2099-12-25T10:00:30' }
+    expect(validateGuide(toGuideForm(farAway), { recruit: farAway, now: NOW })).toEqual({})
     const form = toGuideForm(RECRUIT)
-    expect(validateGuide(form, { recruit: RECRUIT, now: later })).toEqual({})
     expect(validateGuide({ ...form, maxParticipants: 1 }, { recruit: RECRUIT, now: NOW }).maxParticipants).toContain('이미 2명')
   })
 })

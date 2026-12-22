@@ -311,6 +311,16 @@ describe('참가비', () => {
 describe('글쓴이', () => {
   const OWN = { editable: true, guideId: '9' }
 
+  it.each([
+    ['모집 중', { status: 'OPEN' }, true],
+    ['마감했지만 투어 전', { status: 'CLOSED' }, true],
+    ['이미 시작한 투어', { status: 'CLOSED', meetingAt: '2020-12-25T10:00:00' }, false],
+    ['취소한 투어', { status: 'CANCELED' }, false],
+  ])('%s: 고칠 수 있을 때만 수정 버튼을 보인다', async (_name, over, shown) => {
+    const { w } = await mountView({ ...OWN, ...over })
+    expect(w.find('a[href="/guides/3/edit"]').exists()).toBe(shown)
+  })
+
   it('신청 칸 대신 신청자 목록을 보고 승인한다', async () => {
     vi.mocked(api.getGuideApplications).mockResolvedValue([application(), application({ applicationId: '2', nickname: '이웃', message: null, status: 'CANCELED' })])
     vi.mocked(api.approveApplication).mockResolvedValue(application({ status: 'APPROVED' }))
