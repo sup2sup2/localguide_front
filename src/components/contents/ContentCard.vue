@@ -2,8 +2,9 @@
 // 통합 목록 카드(6안 그리드 카드).
 // - 제목 링크를 카드 전체로 넓혀(::after) 카드 어디를 눌러도 상세로 간다. 링크 이름은 제목이다.
 // - TOUR는 /places/:id, LOCAL은 /posts/:id로 간다. LOCAL은 좋아요·댓글 수도 보여 준다.
-// - 이미지는 장식(alt="")이다. 없거나 못 불러오면 틴트로 대신한다.
+// - 이미지는 장식(alt="")이다. 없거나 못 불러오면 틴트 위에 "사진 없음"을 보인다(불러오는 동안에는 틴트만).
 import { computed, ref, watch } from 'vue'
+import NoPhoto from '@/components/common/NoPhoto.vue'
 import { contentTypeName, isNotePhotoUrl, SOURCE_TAG } from '@/utils/contentTypes'
 
 const props = defineProps({
@@ -66,6 +67,7 @@ const to = computed(() => `/${isLocal.value ? 'posts' : 'places'}/${encodeURICom
         referrerpolicy="no-referrer"
         @error="imageFailed = true"
       />
+      <NoPhoto v-else />
     </div>
     <p class="content-card__kind">
       <span v-if="tag" :class="['tag', isLocal ? 'tag--local' : 'tag--tour']">{{ tag }}</span>

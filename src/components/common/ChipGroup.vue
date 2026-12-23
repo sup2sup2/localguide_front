@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUpdate } from 'vue'
+import { onBeforeUnmount, onBeforeUpdate, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
   /** 선택된 값 */
@@ -15,6 +15,8 @@ const props = defineProps({
   mode: { type: String, default: 'chips', validator: (v) => ['tabs', 'chips'].includes(v) },
   /** tabs 모드에서 탭이 제어하는 영역 id (aria-controls) */
   controls: { type: String, default: null },
+  /** 좁은 화면(640px 이하)에서 한 줄로 두고 옆으로 밀어 보게 한다. 화면 끝까지 넓히므로 .container 바로 안쪽 폭에서만 쓴다 */
+  scrollable: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['update:modelValue', 'change'])
@@ -52,6 +54,42 @@ function isOn(opt) {
   return opt.value === props.modelValue
 }
 
+// ---- 한 줄로 밀어 보기(scrollable) ----
+/** 고른 버튼 옆에 남길 자리(px). 오른쪽의 흐린 끝보다 넓어야 한다 */
+const REVEAL_GAP = 48
+const root = ref(null)
+/** 오른쪽에 가려진 버튼이 더 있는지 */
+const more = ref(false)
+let sizeWatcher = null
+
+function updateMore() {
+  const el = root.value
+  more.value = !!el && el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+}
+
+/** 고른 버튼이 가려졌으면 옆으로만 민다. scrollIntoView는 화면의 세로 위치까지 움직인다 */
+function revealSelected() {
+  const el = root.value
+  const chip = buttons[props.options.findIndex(isOn)]
+  if (!el || !chip) return
+  const box = el.getBoundingClientRect()
+  const { left, right } = chip.getBoundingClientRect()
+  if (left < box.left + REVEAL_GAP) el.scrollLeft -= box.left + REVEAL_GAP - left
+  else if (right > box.right - REVEAL_GAP) el.scrollLeft += right - (box.right - REVEAL_GAP)
+}
+
+if (props.scrollable) {
+  onMounted(() => {
+    revealSelected()
+    updateMore()
+    if (typeof ResizeObserver === 'undefined') return
+    sizeWatcher = new ResizeObserver(updateMore)
+    sizeWatcher.observe(root.value)
+  })
+  onBeforeUnmount(() => sizeWatcher?.disconnect())
+  watch(() => props.modelValue, revealSelected, { flush: 'post' })
+}
+
 function tabIndexOf(opt, index) {
   if (props.mode !== 'tabs') return undefined
   const anySelected = props.options.some(isOn)
@@ -61,9 +99,11 @@ function tabIndexOf(opt, index) {
 
 <template>
   <div
-    :class="['chip-group', `chip-group--${mode}`]"
+    ref="root"
+    :class="['chip-group', `chip-group--${mode}`, { 'chip-group--scrollable': scrollable, 'has-more': more }]"
     :role="mode === 'tabs' ? 'tablist' : 'group'"
     :aria-label="label"
+    @scroll.passive="scrollable && updateMore()"
   >
     <button
       v-for="(opt, i) in options"
@@ -138,5 +178,38 @@ function tabIndexOf(opt, index) {
   border-color: var(--c-ink);
   color: var(--c-white);
   font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .chip-group--scrollable {
+    flex: none;
+    flex-wrap: nowrap;
+    width: calc(100% + 2 * var(--gutter));
+    margin-inline: calc(-1 * var(--gutter));
+    /* 스크롤 상자가 포커스 링(5px)을 자르지 않게 위아래를 넓히고 자리는 그대로 둔다 */
+    margin-block: -6px;
+    padding: 6px var(--gutter);
+    overflow-x: auto;
+    /* 키보드로 옮긴 버튼이 흐린 끝에 걸치지 않게 한다 */
+    scroll-padding-inline: 48px;
+    scrollbar-width: thin;
+  }
+
+  .chip-group--scrollable .chip {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  /* 옆에 더 있음을 보인다 */
+  .chip-group--scrollable.has-more {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  }
+}
+
+@media (max-width: 640px) and (pointer: coarse) {
+  .chip-group--scrollable {
+    scrollbar-width: none;
+  }
 }
 </style>

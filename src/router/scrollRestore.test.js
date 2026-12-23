@@ -305,7 +305,7 @@ describe('되돌리기 전에 떠난 화면의 위치', () => {
   it('같은 순번에 새로 생긴 기록이나 다른 화면에는 쓰지 않는다', () => {
     restoring()
     beginLeave()
-    enter(1, '/explore', { left: 0, top: 900 })
+    enter(1, '/', { left: 0, top: 900 })
     // 1번째에서 링크로 이동해 2번째 기록이 새로 생겼다
     expect(enter(2, '/guides', null)).toBeNull()
     beginLeave()
@@ -335,6 +335,6 @@ it('sessionStorage의 값이 깨져 있어도 vue-router가 저장한 위치를 
   sessionStorage.setItem(STORAGE_KEY, '{깨짐')
   vi.resetModules()
   const fresh = await import('./scrollRestore')
-  expect(fresh.enterEntry('/explore', { left: 0, top: 700 })).toEqual({ left: 0, top: 700 })
+  expect(fresh.enterEntry('/', { left: 0, top: 700 })).toEqual({ left: 0, top: 700 })
   sessionStorage.removeItem(STORAGE_KEY)
 })

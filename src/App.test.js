@@ -45,7 +45,7 @@ vi.mock('@/api/stomp', async () => {
     SEND_DESTINATION: '/pub/chat/messages',
   }
 })
-// 홈·둘러보기·관광지 상세(contents)가 부르는 공개 API. 실제 요청을 막는다.
+// 홈·관광지 상세(contents)가 부르는 공개 API. 실제 요청을 막는다.
 const emptyPage = vi.hoisted(() => ({ content: [], page: 1, size: 12, totalElements: 0, totalPages: 0 }))
 vi.mock('@/api/contents', () => ({ getContents: vi.fn(async () => emptyPage) }))
 vi.mock('@/api/regions', () => ({ getSido: vi.fn(async () => []), getSigungu: vi.fn(async () => []) }))
@@ -226,7 +226,7 @@ describe('레이아웃', () => {
 })
 
 describe('주 메뉴와 계정 메뉴', () => {
-  it.each(['/coursesabc', '/chatty', '/guidesx', '/postsz', '/courses/1/x'])('없는 주소(%s)에서는 현재 메뉴를 표시하지 않는다', async (path) => {
+  it.each(['/explore', '/coursesabc', '/chatty', '/guidesx', '/postsz', '/courses/1/x'])('없는 주소(%s)에서는 현재 메뉴를 표시하지 않는다', async (path) => {
     loggedOut()
     const wrapper = await mountAt(path)
     expect(wrapper.find('nav a[aria-current="page"]').exists()).toBe(false)
@@ -235,7 +235,7 @@ describe('주 메뉴와 계정 메뉴', () => {
 
   it.each([
     ['/places/12', '홈'],
-    ['/explore?source=LOCAL', '홈'],
+    ['/?source=LOCAL', '홈'],
     ['/courses', '마실 코스'],
     ['/courses/1', '마실 코스'],
     ['/posts/1', '마실 코스'],
@@ -290,12 +290,12 @@ describe('화면 이동 때 포커스', () => {
 
   it('같은 path에서 쿼리만 바뀌면 포커스를 옮기지 않는다', async () => {
     loggedOut()
-    const wrapper = await mountAt('/explore')
+    const wrapper = await mountAt('/')
     const loginLink = wrapper.find('.app-header__login').element
     loginLink.focus()
     expect(document.activeElement).toBe(loginLink)
 
-    await router.push('/explore?contentTypeId=12')
+    await router.push('/?contentTypeId=12')
     await flushPromises()
     expect(document.activeElement).toBe(loginLink)
   })
@@ -304,7 +304,7 @@ describe('화면 이동 때 포커스', () => {
 describe('본문으로 건너뛰기', () => {
   it('주소와 방문 기록을 바꾸지 않고 main으로 포커스와 화면 위치를 옮긴다', async () => {
     loggedOut()
-    const wrapper = await mountAt('/explore?contentTypeId=12')
+    const wrapper = await mountAt('/?contentTypeId=12')
     const main = document.getElementById('main')
     main.scrollIntoView = vi.fn() // jsdom에는 없다
     const event = new MouseEvent('click', { bubbles: true, cancelable: true })
@@ -313,7 +313,7 @@ describe('본문으로 건너뛰기', () => {
     expect(event.defaultPrevented).toBe(true)
     expect(document.activeElement).toBe(main)
     expect(main.scrollIntoView).toHaveBeenCalledTimes(1)
-    expect(router.currentRoute.value.fullPath).toBe('/explore?contentTypeId=12')
+    expect(router.currentRoute.value.fullPath).toBe('/?contentTypeId=12')
   })
 })
 
@@ -333,13 +333,13 @@ describe('로그아웃 뒤 포커스', () => {
 
   it('공개 화면에서는 새로 나타난 로그인 링크로 옮긴다', async () => {
     loggedIn()
-    const wrapper = await mountAt('/explore')
+    const wrapper = await mountAt('/')
     await logoutFromMenu(wrapper)
 
     const login = wrapper.find('.app-header__login')
     expect(login.exists()).toBe(true)
     expect(document.activeElement).toBe(login.element)
-    expect(router.currentRoute.value.path).toBe('/explore')
+    expect(router.currentRoute.value.path).toBe('/')
   })
 
   it('회원 전용 화면에서는 홈으로 이동하고 main으로 옮긴다', async () => {

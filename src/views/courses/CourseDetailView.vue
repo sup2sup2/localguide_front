@@ -10,8 +10,10 @@ import BaseButton from '@/components/common/BaseButton.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
+import CourseCopy from '@/components/courses/CourseCopy.vue'
 import CourseStopList from '@/components/courses/CourseStopList.vue'
 import { MY_COURSES_PATH, buildMarkers, courseLegs, sortedStops, toPoint, travelModeLabel } from '@/components/courses/courseModel'
+import { takeCopied, useCourseCopy } from '@/components/courses/useCourseCopy'
 import MapView from '@/components/map/MapView.vue'
 import { toLatLngs } from '@/components/map/geo'
 
@@ -29,6 +31,18 @@ const course = ref(null)
 const loading = ref(true) // 로그인 확인을 기다리는 동안에도 불러오는 중으로 보인다
 const error = ref(null)
 let seq = 0
+
+// ---- 남의 코스를 내 코스로 복사 ----
+const copy = useCourseCopy(() => props.courseId)
+/** 방금 복사해 만든 코스인지. 이 화면에 들어왔을 때만 알린다 */
+const copied = ref(false)
+watch(
+  () => props.courseId,
+  (id) => {
+    copied.value = takeCopied(id)
+  },
+  { immediate: true },
+)
 
 // 400은 /courses/abc처럼 코스 번호가 아닌 주소다
 const notFound = computed(() => ['NOT_FOUND', 'FORBIDDEN'].includes(error.value?.code) || error.value?.status === 400)
@@ -211,6 +225,11 @@ async function onDelete() {
               <dd>{{ f.value }}</dd>
             </div>
           </dl>
+          <CourseCopy v-if="!course.editable" class="detail__copy" :copy="copy" />
+          <p v-else-if="copied" class="detail__copied" role="status">
+            내 코스로 복사했어요. 출발 시각은 다음 정시로 넣었어요. 출발 시각과 장소는 "수정"에서 바꿀 수 있고, 이 코스는
+            마이페이지의 <RouterLink :to="MY_COURSES_PATH">내 코스</RouterLink>에서 다시 찾을 수 있어요.
+          </p>
           <ErrorNotice v-if="deleteError" class="detail__error" :error="deleteError" />
         </div>
       </div>
@@ -287,6 +306,17 @@ async function onDelete() {
 .facts__item dd {
   margin: 0;
   font-weight: 700;
+}
+
+.detail__copy {
+  margin-top: 20px;
+}
+
+.detail__copied {
+  margin-top: 20px;
+  padding: 12px 16px;
+  border-radius: var(--r-md);
+  background: var(--c-white);
 }
 
 .detail__error {

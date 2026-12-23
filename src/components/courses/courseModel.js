@@ -177,6 +177,22 @@ export function buildCourseRequest({ title, departure, arrival, departureTime, t
   }
 }
 
+/**
+ * 남의 공개 코스(상세)를 내 코스로 저장하는 POST /courses 본문. 저장된 거리·시간·경로선을 그대로 쓰고, 없는 값은 비워 둔다.
+ * 남의 출발 시각은 알 수 없으므로 코스 만들기의 기본값(다음 정시)을 넣는다.
+ */
+export function buildCopyRequest(course) {
+  return buildCourseRequest({
+    title: cut((course.title || '').trim(), TITLE_MAX),
+    departure: course.departure,
+    arrival: course.arrival,
+    departureTime: nextHour(),
+    travelMode: course.travelMode,
+    stops: sortedStops(course),
+    route: { ...course, legs: courseLegs(course) },
+  })
+}
+
 /** 저장된 코스(상세)가 이 등록 요청으로 만든 것과 같은 내용인지. 서버는 좌표를 소수 7자리로 반올림한다. */
 export function isSavedCourse(course, body) {
   const samePoint = (a, b) =>

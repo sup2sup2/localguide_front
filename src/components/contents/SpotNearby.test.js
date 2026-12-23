@@ -29,11 +29,12 @@ describe('SpotNearby', () => {
     expect(w.findComponent(RouterLinkStub).props('to')).toBe('/places/8')
   })
 
-  it('사진을 받지 못하면 그림만 빼고 자리와 링크는 둔다', async () => {
+  it('사진을 받지 못하면 그 자리에 "사진 없음"을 보이고 링크는 둔다', async () => {
     const w = mountNearby()
     await w.findAll('.nearby__item')[0].find('img').trigger('error')
     expect(w.findAll('.nearby__item').map((i) => i.find('img').exists())).toEqual([false, true, true])
-    expect(w.findAll('.nearby__photo')).toHaveLength(3)
+    expect(w.findAll('.nearby__photo').map((p) => p.text())).toEqual(['사진 없음', '', ''])
+    expect(w.find('.nearby__photo > [aria-hidden="true"]').exists()).toBe(true) // 링크 이름에 끼지 않는다
     // 다른 장소의 근처에 같은 사진이 다시 나와도 깨진 그림을 보이지 않는다
     await w.setProps({ spotId: '20', sights: [SIGHTS[1], SIGHTS[0]] })
     expect(w.findAll('.nearby__item').map((i) => i.find('img').exists())).toEqual([true, false, true])

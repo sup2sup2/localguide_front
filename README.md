@@ -65,7 +65,7 @@ src/
     layout/       AppHeader, AppFooter, ViewLoadNotice(화면 파일 실패 안내와 다시 시도)
     common/       BaseButton, ChipGroup, EmptyState, ErrorNotice, LoadingBlock, PageHeader, ConfirmDialog
     contents/     ContentCard(목록 카드), SearchForm·RegionSelect(동네·키워드 검색), PaginationNav(쪽 이동),
-                  exploreQuery.js(둘러보기 조건 ↔ URL 쿼리), regionCache.js(지역 목록 캐시)
+                  exploreQuery.js(홈과 마실 코스의 목록 조건 ↔ URL 쿼리), regionCache.js(지역 목록 캐시)
     posts/        PostGallery·PostPhoto(글 사진), PostLikeButton, PostComments·CommentForm·CommentItem,
                   PostPhotoPicker(사진 고르기), postModel.js(글자 수·사진 제한, 요청 본문)
     guides/       GuideCard(목록 카드), GuideStatusTag, GuideCourse(연결 코스), GuideApplyPanel(참여 신청·문의),
@@ -87,7 +87,7 @@ src/
 
 | 기능 | 폴더 | 화면 |
 |---|---|---|
-| contents | `src/views/contents/` | `/`, `/explore`, `/places/:spotId` |
+| contents | `src/views/contents/` | `/`, `/places/:spotId` |
 | posts | `src/views/posts/` | `/posts/new`, `/posts/:postId`, `/posts/:postId/edit` |
 | auth | `src/views/auth/` | `/login`, `/signup/agreements` |
 | mypage | `src/views/mypage/` | `/me`, `/me/verification`, `/me/withdraw` |
@@ -143,9 +143,12 @@ src/
   직접 고르지 않은 한 자동차로 계산한다. 시간을 보일 때는 `courseModel.js`의 `travelTimeText()`, `totalText()`로 이동 수단을 함께 적는다.
 - 유튜브 영상으로 코스 만들기 `src/components/courses/VideoPlacePanel.vue`: 뽑은 장소를 버튼 한 번으로 저장한다(첫 장소 출발지, 마지막 장소 도착지).
   백엔드에 `GEMINI_API_KEY`와 `TMAP_APP_KEY`가 있어야 하고, 회원마다 하루 10번까지 쓸 수 있다.
+- 남의 공개 코스는 "내 코스로 복사"(`src/components/courses/CourseCopy.vue`)로 내 코스에 저장한다. 버튼은 코스 상세와 노트 상세의 코스 부분에 있다.
+  저장된 거리·시간·경로선을 그대로 보내 경로를 다시 계산하지 않고, 출발 시각은 다음 정시로 넣는다.
+- 채팅 플로팅 버튼: 로그인한 회원에게 채팅 화면을 뺀 화면의 오른쪽 아래에 안 읽은 수와 함께 보인다.
 - 1:1 대화방은 목록과 방 화면에서 상대 이름 아래에 문의한 모집의 제목(`recruitTitle`)을 보인다. `null`이면 이름만 보인다.
-- 대화 요약 `src/components/chat/ChatSummaryDialog.vue`: 메시지가 외부 AI(Anthropic Claude)로 나가므로 안내를 먼저 보이고 "요약하기"를 눌러야 요청한다.
-  회원마다 하루 10번까지 쓸 수 있고, 이 요청의 타임아웃은 60초다. 결과는 브라우저에 저장하지 않아 닫으면 사라진다.
+- 대화 요약 `src/components/chat/ChatSummaryDialog.vue`: 메시지가 외부 AI로 나가므로 안내를 먼저 보이고 "요약하기"를 눌러야 요청한다.
+  회원마다 하루 10번까지 쓸 수 있고 창에 오늘 남은 횟수를 보인다. 이 요청의 타임아웃은 60초다. 결과는 브라우저에 저장하지 않아 닫으면 사라진다.
 - 관광지 상세는 관광공사 사진, 소개글 원문, 이용 정보로 시작한다. 회원이 "AI로 한눈에 보기"를 누르면
   `useSpotGuide()`로 AI 소개를 받는 동안 원래 화면을 두고, 다 받으면 한 줄 소개, 추천도, 이용 정보, 즐길 거리, 근처 장소, 추천 대상을 위에서부터 펼친다. 실패하면 원문과 다시 시도 버튼을 보여 준다.
   한 번 펼친 장소는 `openedSpots.js`가 회원별로 localStorage에 기억해 다시 들어와도 펼친 채로 보인다. 이때는 애니메이션을 쓰지 않는다.
@@ -154,8 +157,10 @@ src/
 - 네이버 후기·검색 링크는 `src/utils/naver.js`가 장소 이름과 지역으로 만든다. API 키는 쓰지 않는다.
 - 관광지 상세의 "이 장소로 코스 만들기"는 `/courses/new?spotId={spotId}`로 간다. 근처 장소를 함께 고르면 `spotId`를 여러 번 붙인다(고른 순서).
   코스 편집 화면은 이 쿼리를 받으면 `getTourSpot(spotId)` → `tourSpotToStop()`으로 경유지에 넣는다.
-- 둘러보기(`/explore`) 조건은 URL 쿼리 `source`, `sidoCode`, `sigunguCode`, `contentTypeId`, `keyword`, `sort`, `page`로 주고받는다.
-  기본값(`ALL`, `latest`, 1쪽 등)은 쿼리에서 뺀다.
+- 홈(`/`)은 관광공사 정보와 현지인 노트를 함께 보이고, 검색, 거르기, 정렬, 쪽 넘기기를 모두 이 화면에서 한다.
+- 마실 코스(`/courses`)는 현지인 산책 노트 목록이고 비회원도 본다. 내 코스 목록은 마이페이지(`/me#courses`)에 있다.
+- 홈과 마실 코스의 목록 조건은 `/`와 `/courses`의 URL 쿼리 `source`, `sidoCode`, `sigunguCode`, `contentTypeId`, `keyword`, `sort`, `page`로 주고받는다.
+  기본값(`ALL`, `latest`, 1쪽 등)은 쿼리에서 뺀다. 마실 코스는 늘 현지인 노트만 보이므로 `source`를 넣지 않는다.
 
 ## 관리자 화면과 지금 API의 한계
 

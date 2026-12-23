@@ -67,7 +67,7 @@ async function mountAt(url) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/explore', component: Blank },
+      { path: '/', component: Blank },
       { path: '/courses/new', component: Blank },
       { path: '/places/:spotId', component: PlaceDetailView, props: true },
     ],
@@ -296,12 +296,12 @@ describe('PlaceDetailView', () => {
     expect(w.find('.intro__text').exists()).toBe(true)
   })
 
-  it('없는 장소(404)면 찾는 장소가 없다고 안내하고 둘러보기로 보낸다', async () => {
+  it('없는 장소(404)면 찾는 장소가 없다고 안내하고 홈으로 보낸다', async () => {
     vi.mocked(getTourSpot).mockRejectedValue(new ApiError(404, 'PLACE_NOT_FOUND', 'x'))
     const { w } = await mountAt('/places/999')
     expect(w.find('h1').text()).toBe('찾는 장소가 없어요')
-    const link = w.findAll('a').find((a) => a.text() === '둘러보기로 가기')
-    expect(link.attributes('href')).toBe('/explore')
+    const link = w.findAll('a').find((a) => a.text() === '홈으로 가기')
+    expect(link.attributes('href')).toBe('/')
     expect(w.find('[role="alert"]').exists()).toBe(false)
   })
 
@@ -315,11 +315,11 @@ describe('PlaceDetailView', () => {
     expect(w.find('h1').text()).toBe('경복궁')
   })
 
-  it('목록으로: 바로 들어왔으면 /explore로 간다', async () => {
+  it('목록으로: 바로 들어왔으면 홈으로 간다', async () => {
     const { w, router } = await mountAt('/places/7')
     const back = () => w.findAll('button').find((b) => b.text() === '목록으로')
     await back().trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/explore')
+    expect(router.currentRoute.value.fullPath).toBe('/')
   })
 })

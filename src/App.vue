@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, ref } from 'vue'
 import { START_LOCATION, useRouter } from 'vue-router'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import AppFooter from '@/components/layout/AppFooter.vue'
+import ChatFab from '@/components/layout/ChatFab.vue'
 import ViewLoadNotice from '@/components/layout/ViewLoadNotice.vue'
 import { useViewLoad } from '@/router/viewLoad'
 import { useChatStore } from '@/stores/chat'
@@ -44,6 +45,7 @@ onBeforeUnmount(useChatStore().bindToAuth())
       <RouterView />
     </main>
     <AppFooter />
+    <ChatFab />
   </div>
 </template>
 

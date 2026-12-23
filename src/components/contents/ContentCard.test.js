@@ -72,11 +72,16 @@ describe('ContentCard', () => {
     expect(w.text()).toContain('서울특별시 종로구 사직로 161')
   })
 
-  it('TOUR: 이미지를 못 불러오면 틴트로 대신한다', async () => {
+  it('TOUR: 이미지를 못 불러오면 틴트 위에 "사진 없음"을 보이고, 불러오는 동안에는 보이지 않는다', async () => {
     const w = mountCard(TOUR)
+    expect(w.text()).not.toContain('사진 없음')
     await w.find('img').trigger('error')
     expect(w.find('img').exists()).toBe(false)
-    expect(w.find('.content-card__media--tour').exists()).toBe(true)
+    expect(w.find('.content-card__media--tour').text()).toBe('사진 없음')
+
+    await w.setProps({ item: { ...TOUR, id: '102', thumbnailUrl: 'https://tong.visitkorea.or.kr/b.jpg' } })
+    expect(w.find('img').exists()).toBe(true)
+    expect(w.text()).not.toContain('사진 없음')
   })
 
   it('TOUR: 이미지가 없으면 img를 그리지 않는다', () => {
@@ -90,7 +95,8 @@ describe('ContentCard', () => {
     expect(w.find('a').attributes('href')).toBe('/posts/7')
     expect(w.find('a').text()).toBe(LOCAL.title)
     expect(w.find('img').exists()).toBe(false)
-    expect(w.find('.content-card__media--local').exists()).toBe(true)
+    expect(w.find('.content-card__media--local').text()).toBe('사진 없음')
+    expect(w.find('.content-card__media--local').attributes('aria-hidden')).toBe('true')
     expect(w.find('.tag--local').text()).toBe('현지인')
     expect(w.text()).toContain('음식점')
     expect(w.find('.content-card__meta').text()).toBe('서울특별시 종로구, 좋아요 1,248')

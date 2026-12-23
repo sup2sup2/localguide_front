@@ -49,7 +49,7 @@ async function mountAt(url) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/explore', component: ExploreView },
+      { path: '/', component: ExploreView },
       { path: '/places/:spotId', component: Blank },
       { path: '/posts/new', component: Blank },
       { path: '/posts/:postId', component: Blank },
@@ -99,7 +99,7 @@ describe('ExploreView 쿼리 동기화', () => {
   it('URL 쿼리를 읽어 같은 조건으로 요청하고 화면에 반영한다', async () => {
     vi.mocked(getContents).mockResolvedValue(pageOf([tour(1)], { page: 2, totalPages: 3, totalElements: 30 }))
     const { w } = await mountAt(
-      '/explore?source=TOUR&sidoCode=11&sigunguCode=11110&contentTypeId=12&keyword=%EA%B6%81&sort=title&page=2',
+      '/?source=TOUR&sidoCode=11&sigunguCode=11110&contentTypeId=12&keyword=%EA%B6%81&sort=title&page=2',
     )
     expect(getContents).toHaveBeenCalledTimes(1)
     expect(getContents).toHaveBeenCalledWith({
@@ -125,8 +125,8 @@ describe('ExploreView 쿼리 동기화', () => {
   })
 
   it('잘못된 쿼리는 버리거나 보정해 주소를 바로잡는다(replace)', async () => {
-    const { router } = await mountAt('/explore?source=BLOG&contentTypeId=99&page=abc&sort=zzz&sigunguCode=11110')
-    expect(router.currentRoute.value.fullPath).toBe('/explore')
+    const { router } = await mountAt('/?source=BLOG&contentTypeId=99&page=abc&sort=zzz&sigunguCode=11110')
+    expect(router.currentRoute.value.fullPath).toBe('/')
     expect(getContents).toHaveBeenCalledTimes(1)
     expect(getContents).toHaveBeenCalledWith({ page: 1 }, SIGNAL)
   })
@@ -135,7 +135,7 @@ describe('ExploreView 쿼리 동기화', () => {
     vi.mocked(getContents)
       .mockResolvedValueOnce(pageOf([], { page: 9, totalPages: 3, totalElements: 30 }))
       .mockResolvedValueOnce(pageOf([tour(25)], { page: 3, totalPages: 3, totalElements: 30 }))
-    const { router, w } = await mountAt('/explore?page=9')
+    const { router, w } = await mountAt('/?page=9')
     expect(query(router)).toEqual({ page: '3' })
     expect(getContents).toHaveBeenLastCalledWith({ page: 3 }, SIGNAL)
     expect(w.text()).toContain('장소 25')
@@ -143,7 +143,7 @@ describe('ExploreView 쿼리 동기화', () => {
 
   it('1000쪽보다 큰 쪽 번호는 1000쪽으로 보정한다', async () => {
     vi.mocked(getContents).mockResolvedValue(pageOf([tour(1)], { page: 1000, totalPages: 4500, totalElements: 54000 }))
-    const { router, w } = await mountAt('/explore?page=1001')
+    const { router, w } = await mountAt('/?page=1001')
     expect(query(router)).toEqual({ page: '1000' })
     expect(getContents).toHaveBeenCalledTimes(1)
     expect(getContents).toHaveBeenCalledWith({ page: 1000 }, SIGNAL)
@@ -151,13 +151,13 @@ describe('ExploreView 쿼리 동기화', () => {
   })
 
   it('목록에 없는 시/도 코드는 지운다', async () => {
-    const { router } = await mountAt('/explore?sidoCode=99')
+    const { router } = await mountAt('/?sidoCode=99')
     expect(query(router)).toEqual({})
     expect(getContents).toHaveBeenLastCalledWith({ page: 1 }, SIGNAL)
   })
 
   it('조건을 바꾸면 쿼리를 바꾸고 1쪽으로 돌린다. 뒤로 가면 이전 조건으로 돌아간다', async () => {
-    const { w, router } = await mountAt('/explore?page=2')
+    const { w, router } = await mountAt('/?page=2')
     const chip = w.findAll('[role="group"][aria-label="유형"] button').find((b) => b.text() === '문화시설')
     await chip.trigger('click')
     await flushPromises()
@@ -191,7 +191,7 @@ describe('ExploreView 쿼리 동기화', () => {
   })
 
   it('지역을 고르면 쿼리에 넣는다', async () => {
-    const { w, router } = await mountAt('/explore')
+    const { w, router } = await mountAt('/')
     const selects = () => w.findAll('.region-select__control')
     await selects()[0].setValue('11')
     await flushPromises()
@@ -217,7 +217,7 @@ describe('찾기를 누르지 않은 검색어', () => {
     ['유형 칩', (w) => w.findAll('[aria-label="유형"] button').find((b) => b.text() === '숙박').trigger('click'), '궁'],
     ['정렬', (w) => w.find('#explore-sort').setValue('likes'), '궁'],
   ])('%s: 칸을 적용된 검색어로 되돌린다', async (_name, act, expected) => {
-    const { w, router } = await typed('/explore?keyword=궁')
+    const { w, router } = await typed('/?keyword=궁')
     await act(w)
     await flushPromises()
     expect(query(router).keyword ?? '').toBe(expected)
@@ -225,14 +225,14 @@ describe('찾기를 누르지 않은 검색어', () => {
   })
 
   it('적용된 검색어가 없어도 초기화하면 칸을 비운다', async () => {
-    const { w } = await typed('/explore?contentTypeId=32')
+    const { w } = await typed('/?contentTypeId=32')
     await w.findAll('.results__head button').find((b) => b.text() === '조건 초기화').trigger('click')
     await flushPromises()
     expect(field(w).element.value).toBe('')
   })
 
   it('같은 폼의 지역을 고르면 쓰던 검색어도 함께 적용한다', async () => {
-    const { w, router } = await typed('/explore')
+    const { w, router } = await typed('/')
     await w.findAll('.region-select__control')[0].setValue('11')
     await flushPromises()
     expect(query(router)).toEqual({ sidoCode: '11', keyword: '안누른말' })
@@ -242,20 +242,20 @@ describe('찾기를 누르지 않은 검색어', () => {
   it('화면이 스스로 주소를 바로잡을 때는 쓰던 검색어를 건드리지 않는다', async () => {
     let respond
     vi.mocked(getSido).mockReturnValue(new Promise((r) => (respond = r)))
-    const { w, router } = await typed('/explore?sidoCode=99')
+    const { w, router } = await typed('/?sidoCode=99')
     respond([{ sidoCode: '11', sidoName: '서울특별시' }])
     await flushPromises()
     expect(query(router)).toEqual({})
     expect(field(w).element.value).toBe('안누른말')
 
     // 바로잡은 뒤에 사용자가 옮기면 다시 맞춘다
-    await router.push('/explore?contentTypeId=32')
+    await router.push('/?contentTypeId=32')
     await flushPromises()
     expect(field(w).element.value).toBe('')
   })
 
   it('뒤로·앞으로 가면 검색어가 같아도 칸을 되돌린다', async () => {
-    const { w, router } = await mountAt('/explore?keyword=궁')
+    const { w, router } = await mountAt('/?keyword=궁')
     await w.findAll('[aria-label="유형"] button').find((b) => b.text() === '숙박').trigger('click')
     await flushPromises()
     for (const step of [-1, 1]) {
@@ -270,19 +270,19 @@ describe('찾기를 누르지 않은 검색어', () => {
   it('바로잡는 중에 사용자가 다른 조건으로 옮기면 그 조건에 맞춘다', async () => {
     let respond
     vi.mocked(getSido).mockReturnValue(new Promise((r) => (respond = r)))
-    const { w, router } = await typed('/explore?sidoCode=99&keyword=궁')
+    const { w, router } = await typed('/?sidoCode=99&keyword=궁')
     let release
     const stop = router.beforeEach((to) => (to.query.sidoCode || to.query.contentTypeId ? true : new Promise((r) => (release = r))))
     respond([{ sidoCode: '11', sidoName: '서울특별시' }])
     await flushPromises()
     expect(release).toBeTypeOf('function')
-    await router.push('/explore?keyword=궁&contentTypeId=32')
+    await router.push('/?keyword=궁&contentTypeId=32')
     release()
     stop()
     await flushPromises()
     expect(field(w).element.value).toBe('궁')
     await field(w).setValue('안누른말')
-    await router.push('/explore?keyword=궁') // 취소된 바로잡기와 같은 주소
+    await router.push('/?keyword=궁') // 취소된 바로잡기와 같은 주소
     await flushPromises()
     expect(field(w).element.value).toBe('궁')
   })
@@ -296,7 +296,7 @@ describe('ExploreView 응답 처리', () => {
           signal.addEventListener('abort', () => reject(new ApiError(0, 'CANCELED', 'x')))
         }),
     )
-    const { w } = await mountAt('/explore')
+    const { w } = await mountAt('/')
     await w.findAll('[aria-label="유형"] button').find((b) => b.text() === '관광지').trigger('click')
     await flushPromises()
     expect(vi.mocked(getContents).mock.calls.map((c) => c[1].signal.aborted)).toEqual([true, false])
@@ -305,7 +305,7 @@ describe('ExploreView 응답 처리', () => {
   })
 
   it('불러오는 동안 결과 구역의 직전 높이를 지키고, 결과가 없어도 빈 자리를 남기지 않는다', async () => {
-    const { w } = await mountAt('/explore')
+    const { w } = await mountAt('/')
     const section = w.find('.results').element
     Object.defineProperty(section, 'offsetHeight', { value: 1500, configurable: true })
     const next = deferred()
@@ -323,7 +323,7 @@ describe('ExploreView 응답 처리', () => {
     const first = deferred()
     const second = deferred()
     vi.mocked(getContents).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
-    const { w } = await mountAt('/explore')
+    const { w } = await mountAt('/')
     expect(w.find('#explore-results').attributes('aria-busy')).toBe('true')
 
     const chip = w.findAll('[role="group"][aria-label="유형"] button').find((b) => b.text() === '관광지')
@@ -342,7 +342,7 @@ describe('ExploreView 응답 처리', () => {
   })
 
   it('쪽을 옮기면 쿼리를 바꾸고 결과 제목으로 포커스를 옮긴다', async () => {
-    const { w, router } = await mountAt('/explore')
+    const { w, router } = await mountAt('/')
     const nav = w.find('nav[aria-label="결과 쪽 이동"]')
     expect(nav.exists()).toBe(true)
     expect(nav.find('[aria-current="page"]').text()).toContain('1')
@@ -362,7 +362,7 @@ describe('ExploreView 응답 처리', () => {
   })
 
   it('쪽을 옮기면 결과가 그려진 뒤 처음으로 스크롤하고, 첫 진입과 뒤로 가기에서는 하지 않는다', async () => {
-    const { w, router } = await mountAt('/explore')
+    const { w, router } = await mountAt('/')
     const calls = watchScroll(w, '.content-card')
     const next = deferred()
     vi.mocked(getContents).mockReturnValueOnce(next.promise)
@@ -380,7 +380,7 @@ describe('ExploreView 응답 처리', () => {
   })
 
   it('쪽을 불러오는 사이 뒤로 가면 스크롤하지 않는다', async () => {
-    const { w, router } = await mountAt('/explore')
+    const { w, router } = await mountAt('/')
     const calls = watchScroll(w, '.content-card')
     vi.mocked(getContents).mockReturnValueOnce(new Promise(() => {}))
     await w.findAll('nav[aria-label="결과 쪽 이동"] button').find((b) => b.text().startsWith('다음')).trigger('click')
@@ -392,7 +392,7 @@ describe('ExploreView 응답 처리', () => {
   })
 
   it('조건 초기화를 누르면 결과 제목으로 포커스를 옮긴다', async () => {
-    const { w } = await mountAt('/explore?contentTypeId=12')
+    const { w } = await mountAt('/?contentTypeId=12')
     const reset = w.findAll('.results__head button').find((b) => b.text() === '조건 초기화')
     reset.element.focus()
     await reset.trigger('click')
@@ -403,7 +403,7 @@ describe('ExploreView 응답 처리', () => {
 
   it('쪽이 1000을 넘어도 쪽 이동은 1000쪽까지만 보이고, 결과 수는 실제 값을 보인다', async () => {
     vi.mocked(getContents).mockResolvedValue(pageOf([tour(1)], { totalPages: 4500, totalElements: 54000 }))
-    const { w, router } = await mountAt('/explore')
+    const { w, router } = await mountAt('/')
     expect(w.find('#explore-results-title').text()).toContain('54,000곳')
     const nav = w.find('nav[aria-label="결과 쪽 이동"]')
     const numbers = nav.findAll('button').map((b) => b.text()).filter((t) => /^\d+쪽/.test(t))
@@ -421,13 +421,13 @@ describe('ExploreView 응답 처리', () => {
 
   it('쪽이 하나뿐이면 쪽 이동을 보이지 않는다', async () => {
     vi.mocked(getContents).mockResolvedValue(pageOf([tour(1)]))
-    const { w } = await mountAt('/explore')
+    const { w } = await mountAt('/')
     expect(w.find('nav[aria-label="결과 쪽 이동"]').exists()).toBe(false)
   })
 
   it('목록 조건 오류면 조건 초기화를 안내한다', async () => {
     vi.mocked(getContents).mockRejectedValue(new ApiError(400, 'INVALID_PAGE_REQUEST', 'x'))
-    const { w, router } = await mountAt('/explore?keyword=abc&sort=title')
+    const { w, router } = await mountAt('/?keyword=abc&sort=title')
     const alert = w.find('[role="alert"]')
     expect(alert.text()).toContain('목록 조건이 올바르지 않아요')
     const button = alert.find('button')
@@ -436,13 +436,13 @@ describe('ExploreView 응답 처리', () => {
     vi.mocked(getContents).mockResolvedValue(pageOf([tour(1)]))
     await button.trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/explore')
+    expect(router.currentRoute.value.fullPath).toBe('/')
     expect(w.find('[role="alert"]').exists()).toBe(false)
   })
 
   it('그 밖의 오류는 다시 시도할 수 있다', async () => {
     vi.mocked(getContents).mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'x'))
-    const { w } = await mountAt('/explore')
+    const { w } = await mountAt('/')
     const alert = w.find('[role="alert"]')
     expect(alert.text()).toContain('서버에 연결할 수 없어요')
     await alert.find('button').trigger('click')
@@ -453,19 +453,19 @@ describe('ExploreView 응답 처리', () => {
 
   it('결과가 없으면 빈 상태와 조건 초기화 버튼을 보인다', async () => {
     vi.mocked(getContents).mockResolvedValue(pageOf([], { totalPages: 0, totalElements: 0 }))
-    const { w, router } = await mountAt('/explore?contentTypeId=28')
+    const { w, router } = await mountAt('/?contentTypeId=28')
     expect(w.text()).toContain('이 조건에 맞는 곳이 없어요.')
     const resetButton = w.findAll('.empty-state button').find((b) => b.text() === '조건 초기화')
     await resetButton.trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/explore')
+    expect(router.currentRoute.value.fullPath).toBe('/')
   })
 
   it('TOUR 카드는 관광지 상세로, LOCAL 카드는 노트 상세로 간다', async () => {
     vi.mocked(getContents).mockResolvedValue(
       pageOf([tour(5, '경복궁'), { ...tour(6, '골목 노트'), source: 'LOCAL', likeCount: 3 }]),
     )
-    const { w } = await mountAt('/explore')
+    const { w } = await mountAt('/')
     const cards = w.findAll('.content-card')
     expect(cards[0].find('a').attributes('href')).toBe('/places/5')
     expect(cards[1].find('a').attributes('href')).toBe('/posts/6')

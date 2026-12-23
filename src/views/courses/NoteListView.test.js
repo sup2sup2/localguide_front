@@ -9,7 +9,7 @@ const { ApiError } = await import('@/api/http')
 const { getContents } = await import('@/api/contents')
 const { getSido, getSigungu } = await import('@/api/regions')
 const { clearRegionCache } = await import('@/components/contents/regionCache')
-const { default: ExploreView } = await import('@/views/contents/ExploreView.vue')
+const { default: HomeView } = await import('@/views/contents/HomeView.vue')
 const { default: NoteListView } = await import('./NoteListView.vue')
 
 const Blank = { template: '<div />' }
@@ -38,7 +38,7 @@ async function mountAt(url) {
     history: createMemoryHistory(),
     routes: [
       { path: '/courses', component: NoteListView },
-      { path: '/explore', component: ExploreView },
+      { path: '/', component: HomeView },
       { path: '/posts/new', component: Blank },
       { path: '/posts/:postId', component: Blank },
     ],
@@ -102,6 +102,20 @@ describe('NoteListView', () => {
     expect(vi.mocked(getContents).mock.calls.map(([params]) => params)).toEqual([{ source: 'LOCAL', page: 1 }])
   })
 
+  it('검색해도 화면과 포커스를 옮기지 않는다(홈과 다름)', async () => {
+    const { w, url } = await mountAt('/courses')
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    await w.find('input[type="search"]').setValue('국수')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    delete Element.prototype.scrollIntoView
+    expect(decodeURIComponent(url())).toBe('/courses?keyword=국수')
+    expect(w.find('h2').text()).toBe('현지인이 쓴 산책 노트 30개')
+    expect(scroll).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(document.body)
+  })
+
   it('노트가 없으면 조건이 있는지에 맞춰 안내한다', async () => {
     vi.mocked(getContents).mockResolvedValue(pageOf([], { totalPages: 0 }))
     const { w, router } = await mountAt('/courses')
@@ -120,11 +134,11 @@ describe('NoteListView', () => {
     expect(w.findAll('.content-card')).toHaveLength(2)
   })
 
-  it('둘러보기와 오가도 각자의 조건으로 부른다', async () => {
+  it('홈과 오가도 각자의 조건으로 부른다', async () => {
     const { w, router } = await mountAt('/courses')
-    await router.push('/explore')
+    await router.push('/')
     await flushPromises()
-    expect(w.find('h1').text()).toBe('둘러보기')
+    expect(w.find('h2').text()).toBe('전국 둘러보기')
     expect(lastParams()).toEqual({ page: 1 })
     router.back()
     await flushPromises()
