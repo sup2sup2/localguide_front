@@ -6,6 +6,7 @@ import {
   TITLE_MAX,
   buildPostRequest,
   countComments,
+  isSavedPost,
   photoProblem,
   validatePost,
 } from './postModel'
@@ -81,4 +82,30 @@ it('여행코스는 장소 유형으로 고를 수 없다', () => {
 it('댓글 수에는 답글도 들어간다', () => {
   expect(countComments([{ replies: [{}, {}] }, { replies: [] }])).toBe(4)
   expect(countComments(null)).toBe(0)
+})
+
+describe('isSavedPost', () => {
+  const place = { sourceType: 'TMAP', externalPlaceId: '12', placeName: '숲', address: null, lat: 37.5, lng: 126.9 }
+  const form = { postType: 'PLACE', title: ' 제목 ', content: '내용', contentTypeId: '12', place, courseId: '' }
+  const body = buildPostRequest(form, { regionCode: '11110', fileIds: ['1', '2'] })
+  const post = {
+    postId: '7', postType: 'PLACE', regionCode: '11110', title: '제목', content: '내용', contentTypeId: 12, place,
+    course: null, images: [{ fileId: '1' }, { fileId: '2' }],
+  }
+
+  it('보낸 내용과 모두 같을 때만 같은 글이다', () => {
+    expect(isSavedPost(post, body)).toBe(true)
+    const others = [
+      { content: '다른 내용' }, { regionCode: '11140' }, { contentTypeId: 14 }, { images: [{ fileId: '1' }] },
+      { images: [{ fileId: '2' }, { fileId: '1' }] }, { place: { ...place, externalPlaceId: '13' } }, { postType: 'COURSE', place: null },
+    ]
+    for (const other of others) expect(isSavedPost({ ...post, ...other }, body)).toBe(false)
+  })
+
+  it('코스 추천은 연결한 코스를 비교한다', () => {
+    const sent = buildPostRequest({ ...form, postType: 'COURSE', courseId: '5' }, { regionCode: '11110' })
+    const saved = { ...post, postType: 'COURSE', contentTypeId: 25, place: null, course: { courseId: '5' }, images: [] }
+    expect(isSavedPost(saved, sent)).toBe(true)
+    expect(isSavedPost({ ...saved, course: { courseId: '6' } }, sent)).toBe(false)
+  })
 })

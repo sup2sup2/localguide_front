@@ -17,7 +17,7 @@ const usage = (items) => ({ usage: { startDate: null, endDate: null, items } })
 
 beforeEach(() => {
   vi.useFakeTimers()
-  vi.setSystemTime(new Date(2026, 11, 22, 15, 0))
+  vi.setSystemTime(new Date('2026-12-22T15:00:00+09:00'))
 })
 afterEach(() => vi.useRealTimers())
 

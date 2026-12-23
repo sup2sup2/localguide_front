@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import { useAuthStore } from './stores/auth'
+import { trackKeyboardUse } from './utils/keyboardUse'
 
 import './styles/tokens.css'
 import './styles/base.css'
@@ -15,6 +16,7 @@ app.use(router)
 const auth = useAuthStore()
 auth.init() // refresh 1회 → /users/me. 실패는 비로그인
 
+trackKeyboardUse()
 app.mount('#app')
 
 // OAuth 로그인 성공으로 /?login=success 에 도착하면, 확인이 끝난 뒤 쿼리를 지우고

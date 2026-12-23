@@ -1,4 +1,5 @@
 <script setup>
+import { nextTick, ref, watch } from 'vue'
 import BaseButton from '@/components/common/BaseButton.vue'
 import { useBlobUrl } from './useBlobUrl'
 
@@ -12,6 +13,18 @@ const props = defineProps({
 const emit = defineEmits(['load'])
 
 const { url, loading, error, reload } = useBlobUrl(() => props.file?.fileId || null)
+
+/** 사진이 제 크기로 그려졌는지. 그 전에는 불러오는 자리와 같은 크기로 둔다 */
+const shown = ref(false)
+watch(url, () => {
+  shown.value = false
+})
+
+async function onLoad() {
+  shown.value = true
+  await nextTick() // 대화방이 바뀐 높이로 맨 아래를 맞추게 한다
+  emit('load')
+}
 </script>
 
 <template>
@@ -23,7 +36,13 @@ const { url, loading, error, reload } = useBlobUrl(() => props.file?.fileId || n
       target="_blank"
       rel="noopener"
     >
-      <img class="chat-image__img" :src="url" :alt="file.originalName || '보낸 사진'" @load="emit('load')" />
+      <img
+        class="chat-image__img"
+        :class="{ 'chat-image__img--pending': !shown }"
+        :src="url"
+        :alt="file.originalName || '보낸 사진'"
+        @load="onLoad"
+      />
       <span class="sr-only">(새 탭에서 크게 보기)</span>
     </a>
     <div v-else-if="loading" class="chat-image__box">
@@ -37,6 +56,11 @@ const { url, loading, error, reload } = useBlobUrl(() => props.file?.fileId || n
 </template>
 
 <style scoped>
+/* 비율로만 줄이면 말풍선 폭이 원본 사진 폭으로 잡히므로 최대 폭은 여기에 둔다 */
+.chat-image {
+  max-width: 260px;
+}
+
 .chat-image__link {
   display: block;
   border-radius: var(--r-md);
@@ -45,23 +69,28 @@ const { url, loading, error, reload } = useBlobUrl(() => props.file?.fileId || n
 
 .chat-image__img {
   display: block;
-  max-width: min(260px, 100%);
+  max-width: 100%;
   max-height: 260px;
+  min-height: var(--tap); /* 아주 긴 가로 사진도 누를 수 있게 한다. 넘치는 양옆은 잘리고, 누르면 전체가 보인다 */
   object-fit: cover;
   background: var(--c-sage);
 }
 
+/* 가로 사진(4:3)이 가장 크게 보일 때의 크기. 불러오는 동안과 실패했을 때도 같아야 대화가 덜 밀린다 */
+.chat-image__box,
+.chat-image__img--pending {
+  width: 260px;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+}
+
 .chat-image__box {
-  width: 200px;
-  height: 150px;
   border: 1px solid var(--c-line);
   border-radius: var(--r-md);
   background: var(--c-white);
 }
 
 .chat-image__box--error {
-  height: auto;
-  min-height: 96px;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;

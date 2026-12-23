@@ -1,5 +1,6 @@
 // 참가비 결제·정산 화면에서 쓰는 순수 함수.
 import { isActive } from '@/components/guides/guideModel'
+import { seoulNow } from '@/utils/format'
 
 /** 참가비 상태 이름. UNPAID와 MISSED는 결제 기록이 없는 신청을 나타내려고 화면에서 만든 값이다. */
 export const FEE_STATUS = {
@@ -33,7 +34,7 @@ export function formatWon(amount) {
  * @param {{status: string, meetingAt: string, feeAmount: number}} recruit
  * @param {{status: string, paymentStatus: string|null}|null} application
  */
-export function feeStatus(recruit, application, now = new Date()) {
+export function feeStatus(recruit, application, now = seoulNow()) {
   const payment = application?.paymentStatus
   if (application?.status === 'APPROVED') {
     if (HELD.includes(payment)) return payment
@@ -62,13 +63,21 @@ export function parsePaymentResult(query = {}) {
   return { paymentKey, orderId, amount: Number(amount) }
 }
 
+/** 서버가 이 주문은 결제되지 않았다고 확인한 코드 */
+const NOT_PAID = ['PAYMENT_REJECTED', 'PAYMENT_NOT_ALLOWED', 'RECRUIT_NOT_OPEN']
+
 /**
- * 승인 요청이 실패했을 때, 결제됐는지 아직 알 수 없는 오류인지. 이때는 새로 결제하면 안 되고 같은 요청을 다시 보내야 한다.
- * 그 밖의 오류(4xx)는 서버가 결제하지 않았다고 확인한 것이다.
+ * 승인 요청이 실패했을 때 결과 화면의 단계.
+ * - rejected: 결제되지 않은 것이 확인됐다.
+ * - missing(404): 다른 회원의 주문이거나 숨긴 투어다. 서버가 구분해 주지 않아 결제됐는지 말할 수 없다.
+ * - invalid(400): 주소의 값이 주문과 다르다. 서버가 결제 상태를 보기 전에 거절하므로 결제됐는지 말할 수 없다.
+ * - unknown: 나머지. 결제됐을 수 있으므로 새로 결제하면 안 되고 같은 요청을 다시 보내야 한다.
+ * @returns {'rejected'|'missing'|'invalid'|'unknown'}
  */
-export function isResultUnknown(error) {
-  const status = error?.status || 0
-  return status === 0 || status >= 500 || error?.code === 'PAYMENT_IN_PROGRESS'
+export function failedPhase(error) {
+  if (NOT_PAID.includes(error?.code)) return 'rejected'
+  if (error?.status === 404) return 'missing'
+  return error?.status === 400 ? 'invalid' : 'unknown'
 }
 
 /** 영수증 주소. https가 아니면 링크로 만들지 않는다. */

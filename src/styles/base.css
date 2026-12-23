@@ -8,6 +8,9 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* 내용이 오며 스크롤 막대가 생길 때 본문이 좁아져 줄이 바뀌지 않게, 막대 자리를 늘 비워 둔다.
+     막대가 자리를 차지하지 않는 휴대폰에서는 달라지지 않는다 */
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -67,6 +70,13 @@ textarea {
   color: inherit;
 }
 
+/* iOS는 16px보다 작은 입력칸을 누르면 화면을 확대한다 */
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
 button {
   cursor: pointer;
 }
@@ -79,6 +89,22 @@ button {
   outline: 3px solid var(--c-mustard);
   outline-offset: var(--focus-inner);
   box-shadow: 0 0 0 var(--focus-inner) var(--c-pine);
+}
+
+/* 제목과 문구(tabindex="-1")는 화면이 바뀔 때 스크립트로만 포커스를 받는다. 손가락이나 마우스로 쓰는 동안에는
+   입력칸이나 오류처럼 보이지 않게 링을 그리지 않고, Tab 키를 쓰는 사용자에게는 옮겨 간 자리를 보인다
+   (utils/keyboardUse.js) */
+html:not([data-keyboard]) :is(h1, h2, h3, p)[tabindex='-1']:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* 창이 열린 동안 뒤 화면이 손가락을 따라 스크롤되지 않게 한다.
+   PC는 스크롤 막대가 사라지며 화면이 옆으로 밀리므로 뺀다 */
+@media (hover: none) and (pointer: coarse) {
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
 }
 
 /* 본문 폭 컨테이너 */

@@ -216,19 +216,121 @@ describe('useChatStore', () => {
     expect(chat.rooms).toHaveLength(2)
   })
 
-  it('다시 구독되면(재연결) 목록을 새로 읽는다. 첫 구독은 이미 읽고 있으므로 건너뛴다', async () => {
+  it('첫 구독과 재연결 모두 구독되면 목록을 새로 읽는다. 읽는 동안 가진 목록은 그대로 보인다', async () => {
+    vi.mocked(getRooms).mockResolvedValueOnce([room(1)])
     const chat = useChatStore()
     chat.setUser('7')
     await flushPromises()
     expect(getRooms).toHaveBeenCalledTimes(1)
     const [sub] = updatesFor('7')
+    // 목록을 읽고 구독하기 전에 온 메시지는 chat-updates로 오지 않는다
+    vi.mocked(getRooms).mockResolvedValue([room(1, { unread: 2, lastId: 9 }), room(2, { unread: 1, lastId: 10 })])
     sub.onSubscribed()
-    await flushPromises()
-    expect(getRooms).toHaveBeenCalledTimes(1)
-    sub.onSubscribed()
+    expect(chat.loaded).toBe(true)
+    expect(chat.rooms).toHaveLength(1)
     await flushPromises()
     expect(getRooms).toHaveBeenCalledTimes(2)
-    expect(chat.loaded).toBe(true)
+    expect(chat.rooms).toHaveLength(2)
+    expect(useChatBadgeStore().unread).toBe(3)
+    sub.onSubscribed()
+    await flushPromises()
+    expect(getRooms).toHaveBeenCalledTimes(3)
+  })
+
+  it('첫 읽기가 끝나기 전에 구독되면 늦게 온 첫 응답은 버린다', async () => {
+    const answers = []
+    vi.mocked(getRooms).mockImplementation(() => new Promise((r) => answers.push(r)))
+    const chat = useChatStore()
+    chat.setUser('7')
+    updatesFor('7')[0].onSubscribed()
+    answers[1]([room(1, { unread: 2, lastId: 9 })])
+    await flushPromises()
+    answers[0]([room(1)])
+    await flushPromises()
+    expect(chat.unreadTotal).toBe(2)
+    expect(chat.loading).toBe(false)
+  })
+
+  describe('목록 화면에 들어올 때(refreshRooms)', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }))
+    afterEach(() => vi.useRealTimers())
+    async function signIn() {
+      const chat = useChatStore()
+      chat.setUser('7')
+      await flushPromises()
+      return chat
+    }
+
+    it('로그인하며 읽는 중이거나 막 읽었으면 다시 읽지 않는다', async () => {
+      const chat = useChatStore()
+      chat.setUser('7')
+      chat.refreshRooms()
+      await flushPromises()
+      chat.refreshRooms()
+      expect(getRooms).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['5초가 지났으면', () => vi.setSystemTime(Date.now() + 5000)],
+      ['대화방에 다녀왔으면(읽음·나가기)', (chat) => chat.ensureRooms()],
+      ['실시간 구독이 거부됐으면', () => updatesFor('7')[0].onError('FORBIDDEN')],
+    ])('%s 다시 읽는다', async (_, change) => {
+      const chat = await signIn()
+      change(chat)
+      await chat.refreshRooms()
+      expect(getRooms).toHaveBeenCalledTimes(2)
+    })
+
+    it('구독되며 읽은 목록도 다시 읽지 않는다. 첫 연결이 느렸어도 그때부터 센다', async () => {
+      const chat = await signIn()
+      vi.setSystemTime(Date.now() + 8000)
+      updatesFor('7')[0].onSubscribed()
+      chat.refreshRooms()
+      await flushPromises()
+      chat.refreshRooms()
+      expect(getRooms).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([
+      ['대화방에 들어온 뒤', (chat) => chat.ensureRooms()],
+      ['실시간 구독이 거부된 뒤', () => updatesFor('7')[0].onError('FORBIDDEN')],
+    ])('%s 구독됐으면 목록 화면에서 다시 읽는다', async (_, change) => {
+      const chat = await signIn()
+      change(chat)
+      updatesFor('7')[0].onSubscribed()
+      await flushPromises()
+      await chat.refreshRooms()
+      expect(getRooms).toHaveBeenCalledTimes(3)
+    })
+
+    it('로그인하며 읽지 못했으면 다시 읽는다', async () => {
+      vi.mocked(getRooms).mockRejectedValueOnce(new Error('x'))
+      const chat = await signIn()
+      await chat.refreshRooms()
+      expect(getRooms).toHaveBeenCalledTimes(2)
+      expect(chat.error).toBeNull()
+    })
+  })
+
+  it('초안은 쓴 회원에게만 돌려주고, 방을 나가거나 회원이 바뀌거나 로그아웃하면 지운다', () => {
+    const chat = useChatStore()
+    chat.setUser('7')
+    chat.saveDraft('7', '12', '쓰던 글')
+    chat.saveDraft('7', '13', '다른 방 글')
+    expect(chat.draftOf('7', '12')).toBe('쓰던 글')
+    expect(chat.draftOf('8', '12')).toBe('')
+    chat.removeRoom('12')
+    expect(chat.draftOf('7', '12')).toBe('')
+    chat.saveDraft('7', '13', '  ')
+    expect(chat.draftOf('7', '13')).toBe('')
+    for (const next of [null, '8']) {
+      chat.setUser('7')
+      chat.saveDraft('7', '12', '쓰던 글')
+      chat.setUser(next)
+      expect(chat.draftOf('7', '12')).toBe('')
+      chat.setUser('7')
+      expect(chat.draftOf('7', '12')).toBe('')
+    }
   })
 
   it('로그아웃하면 연결을 끊고 목록과 배지를 비운다', async () => {
@@ -274,5 +376,24 @@ describe('useChatStore', () => {
 
     unbind()
     expect(chatSocket.stop).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('나간 방', () => {
+  it('나가기 전에 출발한 목록 응답이 늦게 와도 되살리지 않고, 다시 열리면 보인다', async () => {
+    const chat = useChatStore()
+    let respond
+    vi.mocked(getRooms).mockReturnValueOnce(new Promise((r) => (respond = r)))
+    const loading = chat.loadRooms()
+    chat.removeRoom('12')
+    chat.removeRoom('13')
+    chat.upsertRoom(room(13, { at: '2026-12-21T09:00:00', lastId: 5 })) // 상대가 새로 말을 걸어 다시 열렸다
+    respond([room(12), room(13, { lastId: 1 }), room(14)])
+    await loading
+    expect(chat.rooms.map((r) => r.roomId)).toEqual(['13', '14'])
+
+    vi.mocked(getRooms).mockResolvedValueOnce([room(12)])
+    await chat.loadRooms()
+    expect(chat.rooms.map((r) => r.roomId)).toEqual(['12'])
   })
 })

@@ -166,10 +166,25 @@ async function remove(index) {
 
 .photos__tools {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
 }
 
 .photos__tools :deep(.btn) {
   padding: 0 8px;
+}
+
+/* 휴대폰에서도 두 장씩 보이게 한다. 버튼은 44px 아래로 줄이지 않고, 모자라면 "빼기"가 다음 줄을 채운다 */
+@media (max-width: 640px) {
+  .photos__list {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(120px, 30%)), 1fr));
+    gap: 12px 8px;
+  }
+
+  .photos__tools :deep(.btn) {
+    flex: 1 0 auto;
+    min-width: var(--tap);
+    padding: 0;
+  }
 }
 </style>

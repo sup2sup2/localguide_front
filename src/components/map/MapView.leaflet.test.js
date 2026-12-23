@@ -53,4 +53,10 @@ describe('MapView (실제 Leaflet)', () => {
     expect(el.querySelector('img')).toBeNull()
     expect(window.__xss).toBeUndefined()
   })
+
+  it('확대·축소 버튼을 한국어로 읽는다', () => {
+    wrapper = mount(MapView, { attachTo: document.body })
+    const names = [...wrapper.element.querySelectorAll('.leaflet-control-zoom a')].map((a) => a.getAttribute('aria-label'))
+    expect(names).toEqual(['지도 확대', '지도 축소'])
+  })
 })

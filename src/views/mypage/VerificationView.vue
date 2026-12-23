@@ -4,6 +4,8 @@ import { getSido, getSigungu } from '@/api/regions'
 import { getMyVerification, verifyLocal } from '@/api/verification'
 import { messageOf } from '@/api/errors'
 import { formatDate } from '@/utils/format'
+import SignedOutNotice from '@/components/auth/SignedOutNotice.vue'
+import { useSignedOut } from '@/components/auth/useSignedOut'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
@@ -40,7 +42,8 @@ const sidoSelect = ref(null)
 const sigunguSelect = ref(null)
 const resultTitle = ref(null)
 
-let alive = true
+/** 회원이 바뀌거나 화면을 떠나면 늘린다. 그전에 시작한 읽기와 인증의 늦은 결과를 버리는 기준이다 */
+let epoch = 0
 
 const busy = computed(() => phase.value !== 'idle')
 const currentState = computed(() => verificationState(current.data.value))
@@ -113,18 +116,19 @@ async function verify() {
     return
   }
 
+  const started = epoch
   const regionCode = sigunguCode.value
   phase.value = 'locating'
   let pos
   try {
     pos = await getCurrentPosition()
   } catch (e) {
-    if (!alive) return
+    if (started !== epoch) return
     phase.value = 'idle'
     await showError(e instanceof LocationError ? LOCATION_MESSAGES[e.kind] : LOCATION_MESSAGES.unavailable)
     return
   }
-  if (!alive) return
+  if (started !== epoch) return
   if (!isInKorea(pos.lat, pos.lng)) {
     phase.value = 'idle'
     await showError('현재 위치가 국내가 아니라서 인증할 수 없어요. 국내에서 다시 시도해 주세요.')
@@ -134,14 +138,14 @@ async function verify() {
   phase.value = 'verifying'
   try {
     const res = await verifyLocal({ lat: pos.lat, lng: pos.lng, regionCode })
-    if (!alive) return
+    if (started !== epoch) return
     result.value = res
     current.data.value = res
     phase.value = 'idle'
     await nextTick()
     resultTitle.value?.focus()
   } catch (e) {
-    if (!alive) return
+    if (started !== epoch) return
     phase.value = 'idle'
     let text
     if (e?.code === 'REGION_MISMATCH') {
@@ -160,21 +164,37 @@ function again() {
   nextTick(() => sigunguSelect.value?.focus())
 }
 
-onMounted(async () => {
-  await Promise.all([current.load(), sidoList.load()])
+async function load() {
+  const started = epoch
+  await Promise.all([current.load(), sidoList.data.value ? null : sidoList.load()])
   // 이미 인증한 동네가 있으면 그 동네를 미리 골라 둔다(만료 뒤 같은 동네로 다시 인증할 때 편하게)
   const code = current.data.value?.regionCode
-  if (alive && code && !sidoCode.value && Array.isArray(sidoList.data.value)) {
+  if (started === epoch && code && !sidoCode.value && Array.isArray(sidoList.data.value)) {
     const sido = code.slice(0, 2)
     if (sidoList.data.value.some((s) => s.sidoCode === sido)) {
       sidoCode.value = sido
       loadSigungu(sido, { keep: code })
     }
   }
-})
+}
+
+/** 앞 회원의 인증 정보와 고른 동네를 비운다. 시/도 목록은 누구에게나 같으므로 둔다 */
+function clear() {
+  epoch += 1
+  current.reset()
+  result.value = null
+  phase.value = 'idle'
+  clearError()
+  sidoCode.value = ''
+  sigunguCode.value = ''
+  loadSigungu('')
+}
+
+const { loggedIn, signedOut } = useSignedOut({ load, clear })
+onMounted(load)
 
 onBeforeUnmount(() => {
-  alive = false
+  epoch += 1
 })
 </script>
 
@@ -189,7 +209,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="container verify__body">
+    <div v-if="signedOut" class="container verify__body">
+      <SignedOutNotice
+        view-only
+        message="로그아웃돼 현지인 인증을 할 수 없어요. 다른 탭에서 같은 계정으로 로그인했다면 다시 확인해 주세요."
+      />
+    </div>
+    <div v-else-if="loggedIn" class="container verify__body">
       <section
         class="verify__current"
         aria-labelledby="current-title"

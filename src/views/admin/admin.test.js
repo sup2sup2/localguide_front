@@ -9,7 +9,7 @@ vi.mock('@/api/admin', () => ({
   withdrawUser: vi.fn(),
   revokeUserVerification: vi.fn(),
   getHiddenContents: vi.fn(),
-  toggleContentHidden: vi.fn(),
+  setContentHidden: vi.fn(),
   deleteContent: vi.fn(),
   getTourSyncLogs: vi.fn(),
   runTourSync: vi.fn(),
@@ -113,6 +113,18 @@ describe('들어가기', () => {
     expect(w.text()).toContain('서촌토박이')
   })
 
+  it('전체 회원 수는 판별 응답을 그대로 쓰고, 작업이 끝나면 새로 읽는다', async () => {
+    const totals = () => api.getAdminUsers.mock.calls.filter(([q]) => q.size === 1 && !q.verificationStatus)
+    const w = await open('/admin/users')
+    expect(totals()).toHaveLength(1)
+    expect(w.findAll('.card')[0].text()).toContain('2명')
+    api.getAdminUsers.mockResolvedValue(pageOf(USERS, { totalElements: 1 }))
+    await button('서촌토박이님 강제 탈퇴').trigger('click')
+    await confirm()
+    expect(totals()).toHaveLength(2)
+    expect(w.findAll('.card')[0].text()).toContain('1명')
+  })
+
   it('요약 카드 하나가 실패해도 나머지는 보인다', async () => {
     vi.mocked(getContents).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'x'))
     const w = await open('/admin/users')
@@ -140,6 +152,37 @@ describe('회원 관리', () => {
     await w.find('select').setValue('EXPIRED')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ nickname: '서촌', verificationStatus: 'EXPIRED' })
+  })
+
+  it('인증 상태를 바꾸면 쓰던 닉네임도 함께 적용한다', async () => {
+    const w = await open('/admin/users')
+    await w.find('input[type="search"]').setValue(' 서촌 ')
+    await w.find('select').setValue('EXPIRED')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ nickname: '서촌', verificationStatus: 'EXPIRED' })
+    expect(w.find('input[type="search"]').element.value).toBe('서촌')
+  })
+
+  it('뒤로 가면 닉네임이 같아도 칸을 되돌리고, 스스로 주소를 바로잡을 때는 쓰던 글자를 둔다', async () => {
+    const w = await open('/admin/users?nickname=서촌')
+    const input = w.find('input[type="search"]')
+    await w.find('select').setValue('EXPIRED')
+    await flushPromises()
+    await input.setValue('안누름')
+    router.back()
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ nickname: '서촌' })
+    expect(input.element.value).toBe('서촌')
+
+    let respond
+    api.getAdminUsers.mockReturnValueOnce(new Promise((r) => (respond = r)))
+    await router.push('/admin/users?nickname=서촌&page=9')
+    await input.setValue('쓰는중')
+    api.getAdminUsers.mockResolvedValue(pageOf(USERS, { totalPages: 2 }))
+    respond(pageOf(USERS, { totalPages: 2 }))
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ nickname: '서촌', page: '2' })
+    expect(input.element.value).toBe('쓰는중')
   })
 
   it('늦게 온 이전 조건의 응답은 새 결과를 덮지 않는다', async () => {
@@ -192,7 +235,11 @@ describe('회원 관리', () => {
     api.revokeUserVerification.mockRejectedValueOnce(new ApiError(0, 'TIMEOUT', 'x'))
     await button('서촌토박이님 인증 해제').trigger('click')
     await confirm()
-    expect(w.text()).toContain('처리됐는지 알 수 없어요')
+    expect(w.text()).toContain('응답을 받지 못해 처리됐는지 알 수 없어요')
+    api.revokeUserVerification.mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    await button('서촌토박이님 인증 해제').trigger('click')
+    await confirm()
+    expect(w.text()).toContain('서버에 문제가 생겨 처리됐는지 알 수 없어요')
   })
 })
 
@@ -202,22 +249,24 @@ describe('콘텐츠 관리', () => {
     expect(api.getHiddenContents).toHaveBeenCalledWith('post', { page: 1 })
     expect(hiddenBox().text()).toContain('숨긴 추천 글이 없어요')
     expect(getContents).toHaveBeenCalledWith({ source: 'LOCAL', keyword: '', page: 1 })
-    api.toggleContentHidden.mockResolvedValueOnce({ hidden: true })
+    api.setContentHidden.mockResolvedValueOnce({ hidden: true })
     await button('북촌 노트 숨김').trigger('click')
     expect(dialog().text()).toContain('아래 "숨긴 추천 글"에서 복구할 수 있어요')
     vi.mocked(getContents).mockResolvedValue(pageOf([]))
     api.getHiddenContents.mockResolvedValue(pageOf([hiddenItem()]))
     await confirm()
-    expect(api.toggleContentHidden).toHaveBeenCalledWith('post', '10')
+    expect(api.setContentHidden).toHaveBeenLastCalledWith('post', '10', true)
     for (const text of ['북촌 노트', '서촌토박이', '2026.12.10 작성']) expect(hiddenBox().text()).toContain(text)
     expect(button('북촌 노트 숨김')).toBeUndefined()
 
-    api.toggleContentHidden.mockResolvedValueOnce({ hidden: false })
+    api.setContentHidden.mockResolvedValueOnce({ hidden: false })
     await button('숨긴 추천 글 북촌 노트 복구').trigger('click')
+    expect(dialog().text()).not.toContain('다시 숨겨질')
     vi.mocked(getContents).mockResolvedValue(pageOf(POSTS))
     api.getHiddenContents.mockResolvedValue(pageOf([]))
     await confirm()
-    expect(api.toggleContentHidden).toHaveBeenCalledTimes(2)
+    expect(api.setContentHidden).toHaveBeenCalledTimes(2)
+    expect(api.setContentHidden).toHaveBeenLastCalledWith('post', '10', false)
     expect(hiddenBox().text()).toContain('숨긴 추천 글이 없어요')
     expect(button('북촌 노트 숨김')).toBeDefined()
   })
@@ -232,6 +281,39 @@ describe('콘텐츠 관리', () => {
     expect(dialog().text()).toContain('채팅방에 취소 안내')
     await confirm()
     expect(api.deleteContent).toHaveBeenCalledWith('recruit', '7')
+  })
+
+  it('모집 글 제목은 상세로 가는 링크다. 숨긴 모집 글은 상세가 없으므로 링크를 달지 않는다', async () => {
+    const recruit = { title: '골목 투어', nickname: '마실', regionName: '서울', meetingAt: '2026-12-30T10:00:00', status: 'OPEN', hidden: false }
+    api.getRecruitsForAdmin.mockResolvedValue(
+      pageOf([{ ...recruit, recruitId: '7' }, { ...recruit, recruitId: '8', title: '숨긴 투어', hidden: true }]),
+    )
+    api.getHiddenContents.mockResolvedValue(pageOf([hiddenItem({ contentType: 'recruit', id: '8', title: '숨긴 투어' })]))
+    const w = await open('/admin/contents?tab=recruit')
+    const links = w.find('#admin-contents-panel').findAll('.row__head a')
+    expect(links.map((a) => [a.text(), a.attributes('href')])).toEqual([['골목 투어', '/guides/7']])
+    expect(w.find('#admin-contents-panel').text()).toContain('숨긴 투어')
+    expect(hiddenBox().find('a').exists()).toBe(false)
+  })
+
+  it('찾기를 누르지 않은 검색어는 뒤로 가면 지금 조건으로 되돌린다', async () => {
+    getContents.mockResolvedValue(pageOf(POSTS, { totalPages: 3 }))
+    const w = await open('/admin/contents?keyword=북촌')
+    await router.push('/admin/contents?keyword=북촌&page=2')
+    await flushPromises()
+    await w.find('input[type="search"]').setValue('안누름')
+    router.back()
+    await flushPromises()
+    expect(w.find('input[type="search"]').element.value).toBe('북촌')
+  })
+
+  it('찾기를 누르지 않은 검색어는 탭을 바꾸면 비운다', async () => {
+    const w = await open('/admin/contents')
+    await w.find('input[type="search"]').setValue('안누름')
+    await w.findAll('[role="tab"]').find((t) => t.text() === '댓글').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ tab: 'comment' })
+    expect(w.find('input[type="search"]').element.value).toBe('')
   })
 
   it('번호가 음수인 샘플 글의 댓글도 연다', async () => {
@@ -264,10 +346,10 @@ describe('콘텐츠 관리', () => {
     expect(dialog().text()).toContain('대댓글도 함께')
     await button('취소').trigger('click')
 
-    api.toggleContentHidden.mockResolvedValue({ hidden: true })
+    api.setContentHidden.mockResolvedValue({ hidden: true })
     await button('마실님 대댓글 숨김').trigger('click')
     await confirm()
-    expect(api.toggleContentHidden).toHaveBeenCalledWith('comment', '21')
+    expect(api.setContentHidden).toHaveBeenCalledWith('comment', '21', true)
     expect(getComments).toHaveBeenCalledTimes(2)
     expect(api.getHiddenContents.mock.calls).toEqual([['comment', { page: 1 }], ['comment', { page: 1 }]])
 
@@ -281,7 +363,7 @@ describe('콘텐츠 관리', () => {
 describe('요청 중에 화면을 떠난 경우', () => {
   it('돌아온 화면에서 중복 요청을 막고, 끝나면 그 화면의 목록을 모두 갱신한다', async () => {
     let respond
-    api.toggleContentHidden.mockReturnValue(new Promise((r) => (respond = r)))
+    api.setContentHidden.mockReturnValue(new Promise((r) => (respond = r)))
     api.getHiddenContents.mockResolvedValue(pageOf([hiddenItem({ id: '8', title: '먼저 숨긴 글' })]))
     const w = await open('/admin/contents')
     await button('북촌 노트 숨김').trigger('click')
@@ -302,7 +384,7 @@ describe('요청 중에 화면을 떠난 경우', () => {
     expect(w.text()).toContain('추천 글 "북촌 노트": 숨겼어요.')
     expect(w.text()).toContain('조건에 맞는 추천 글이 없어요')
     expect(button('숨긴 추천 글 북촌 노트 복구').attributes('disabled')).toBeUndefined()
-    expect(api.toggleContentHidden).toHaveBeenCalledTimes(1)
+    expect(api.setContentHidden).toHaveBeenCalledTimes(1)
   })
 
   it('떠난 사이 끝난 회원 작업의 결과를 돌아왔을 때 알린다', async () => {
@@ -361,7 +443,7 @@ describe('숨긴 목록', () => {
     expect(getContents.mock.calls.length).toBe(publicCalls)
     expect(document.activeElement.id).toBe('admin-hidden-title')
 
-    api.toggleContentHidden.mockImplementation(async () => {
+    api.setContentHidden.mockImplementation(async () => {
       restored = true
       return { hidden: false }
     })
@@ -433,7 +515,7 @@ describe('TourAPI 동기화', () => {
   })
 
   it('이력 새로고침은 진행 중을 보이고, 성공했을 때만 시각을 바꾼다', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 15, 10, 5) })
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T15:10:05+09:00') })
     try {
       const w = await open('/admin/tour-sync')
       const refreshed = () => w.find('.section__refreshed').text()
@@ -443,13 +525,13 @@ describe('TourAPI 동기화', () => {
       api.getTourSyncLogs.mockReturnValueOnce(new Promise((r) => (respond = r)))
       await button('이력 새로고침').trigger('click')
       expect(button('이력 새로고침').attributes('disabled')).toBeDefined()
-      vi.setSystemTime(new Date(2026, 11, 22, 15, 12, 40))
+      vi.setSystemTime(new Date('2026-12-22T15:12:40+09:00'))
       respond(pageOf([]))
       await flushPromises()
       expect(button('이력 새로고침').attributes('disabled')).toBeUndefined()
       expect(refreshed()).toBe('마지막 새로고침 15:12:40')
 
-      vi.setSystemTime(new Date(2026, 11, 22, 15, 20, 0))
+      vi.setSystemTime(new Date('2026-12-22T15:20:00+09:00'))
       api.getTourSyncLogs.mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'x'))
       await button('이력 새로고침').trigger('click')
       await flushPromises()
@@ -461,14 +543,28 @@ describe('TourAPI 동기화', () => {
     }
   })
 
+  it('마지막 새로고침은 기기 시간대와 상관없이 표처럼 한국 시각으로 보인다', async () => {
+    const zone = process.env.TZ
+    process.env.TZ = 'America/New_York'
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T15:10:05+09:00') })
+    try {
+      const w = await open('/admin/tour-sync')
+      expect(w.find('.section__refreshed').text()).toBe('마지막 새로고침 15:10:05')
+    } finally {
+      vi.useRealTimers()
+      if (zone === undefined) delete process.env.TZ
+      else process.env.TZ = zone
+    }
+  })
+
   it('다른 쪽을 불러오다 돌아오면 보관된 이력의 시각을 그대로 보인다', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 0, 5, 7) })
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T00:05:07+09:00') })
     try {
       const w = await open('/admin/tour-sync')
       api.getTourSyncLogs.mockReturnValue(new Promise(() => {})) // 이후 요청은 응답이 없다
       await router.push('/admin/tour-sync?page=2')
       await flushPromises()
-      vi.setSystemTime(new Date(2026, 11, 22, 0, 30, 0))
+      vi.setSystemTime(new Date('2026-12-22T00:30:00+09:00'))
       await router.push('/admin/tour-sync')
       await flushPromises()
       expect(w.find('tbody tr').exists()).toBe(true)
@@ -505,6 +601,25 @@ describe('TourAPI 동기화', () => {
     expect(w.text()).toContain('2건은 저장하지 않았어요')
     expect(api.getTourSyncLogs.mock.calls.length).toBe(before + 2) // 이력과 요약
     expect(api.runTourSync).toHaveBeenCalledTimes(1)
+  })
+
+  it('동기화하는 동안 다른 작업을 마치면 요약의 숫자를 다시 읽고, 동기화 상태는 끝난 뒤에 읽는다', async () => {
+    let finish
+    api.runTourSync.mockReturnValue(new Promise((r) => (finish = r)))
+    const w = await open('/admin/tour-sync')
+    await button('지금 동기화').trigger('click')
+    await confirm()
+    await router.push('/admin/users')
+    await flushPromises()
+    api.getAdminUsers.mockResolvedValue(pageOf(USERS, { totalElements: 1 }))
+    const syncCalls = api.getTourSyncLogs.mock.calls.length
+    await button('서촌토박이님 강제 탈퇴').trigger('click')
+    await confirm()
+    expect(w.findAll('.card')[0].text()).toContain('1명')
+    expect(api.getTourSyncLogs).toHaveBeenCalledTimes(syncCalls)
+    finish({})
+    await flushPromises()
+    expect(api.getTourSyncLogs).toHaveBeenCalledTimes(syncCalls + 1)
   })
 
   it('타임아웃은 실패로 단정하지 않는다', async () => {

@@ -20,6 +20,20 @@ export function endSession() {
   setAccessToken(null)
 }
 
+// 이 탭의 화면을 쓰던 회원. 로그아웃하거나 세션이 끝나도 남겨 둔다.
+// 화면에 남은 글이 다른 회원의 이름으로 저장되지 않게, refresh로 받은 회원과 비교한다(http.js).
+let member = null
+
+/** @returns {string|null} */
+export function getMember() {
+  return member
+}
+
+/** @param {string|null} userId 로그인한 회원. 새 로그인이면 앞 회원을 대신한다 */
+export function setMember(userId) {
+  member = userId == null ? null : String(userId)
+}
+
 /** @returns {string|null} 현재 access 토큰 */
 export function getAccessToken() {
   return accessToken
@@ -28,14 +42,15 @@ export function getAccessToken() {
 /**
  * access 토큰을 바꾸고 구독자에게 알린다. null이면 비로그인 상태.
  * @param {string|null} token
+ * @param {import('./errors').ApiError} [reason] 토큰을 비운 이유. 화면에 알릴 것이 있을 때만 넘긴다(계정 변경)
  */
-export function setAccessToken(token) {
+export function setAccessToken(token, reason) {
   const next = token || null
   if (next === accessToken) return
   accessToken = next
   listeners.forEach((fn) => {
     try {
-      fn(next)
+      fn(next, reason)
     } catch (e) {
       console.error(e)
     }
@@ -44,7 +59,7 @@ export function setAccessToken(token) {
 
 /**
  * 토큰 변경 구독.
- * @param {(token: string|null) => void} fn
+ * @param {(token: string|null, reason?: import('./errors').ApiError) => void} fn
  * @returns {() => void} 구독 해제 함수
  */
 export function onAccessTokenChange(fn) {

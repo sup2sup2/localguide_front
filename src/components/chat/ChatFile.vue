@@ -17,16 +17,9 @@ const size = computed(() => formatFileSize(props.file?.fileSize))
 
 const downloading = ref(false)
 const error = ref('')
-let pendingUrl = ''
-let revokeTimer = null
+/** iOS는 저장할지 묻는 창에서 고른 뒤에야 파일을 읽으므로 넉넉히 둔다 */
+const REVOKE_MS = 60000
 let controller = null
-
-function revokePending() {
-  if (revokeTimer) clearTimeout(revokeTimer)
-  revokeTimer = null
-  if (pendingUrl) URL.revokeObjectURL(pendingUrl)
-  pendingUrl = ''
-}
 
 async function download() {
   if (downloading.value || !props.file?.fileId) return
@@ -35,17 +28,16 @@ async function download() {
   controller = new AbortController()
   try {
     const blob = await downloadBlob(props.file.fileId, { signal: controller.signal })
-    revokePending()
-    pendingUrl = URL.createObjectURL(blob)
+    const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    a.href = pendingUrl
+    a.href = url
     a.download = name.value
     a.rel = 'noopener'
     document.body.appendChild(a)
     a.click()
     a.remove()
-    // 브라우저가 저장을 시작할 시간을 둔 뒤 해제한다
-    revokeTimer = setTimeout(revokePending, 1000)
+    // 화면을 떠나도 저장은 이어지므로 이 해제는 취소하거나 앞당기지 않는다
+    setTimeout(() => URL.revokeObjectURL(url), REVOKE_MS)
   } catch (e) {
     if (e?.code !== 'CANCELED') error.value = messageOf(e)
   } finally {
@@ -54,10 +46,7 @@ async function download() {
   }
 }
 
-onBeforeUnmount(() => {
-  controller?.abort()
-  revokePending()
-})
+onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>

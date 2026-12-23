@@ -1,5 +1,5 @@
 // 관리자 화면의 라벨, 조건 ↔ URL 쿼리, 결과 안내 문구
-import { messageOf } from '@/api/errors'
+import { isCommitUnknown, isOutcomeUnknown, messageOf } from '@/api/errors'
 import { PAGE_MAX, clipKeyword } from '@/components/contents/exploreQuery'
 import { formatDate, formatDateTime, parseLocalDateTime } from '@/utils/format'
 
@@ -76,14 +76,9 @@ export function toAdminQuery(state) {
 }
 
 // ---- 요청 결과 ----
-/**
- * 서버가 처리했는지 알 수 없는 실패인지(타임아웃, 연결 끊김, 중간 서버가 만든 5xx).
- * 백엔드가 만든 오류에는 코드가 있고, 그때는 처리하지 않은 것이다.
- */
-export function isOutcomeUnknown(error) {
-  // 원 요청은 401로 거절됐고 토큰 재발급이 실패한 경우다(http.js가 재발급 오류를 대신 던진다)
-  if (error?.cause?.config?.url === '/auth/refresh') return false
-  return error?.status === 0 || (error?.status >= 500 && error.code === 'UNKNOWN')
+/** 처리됐는지 알 수 없는 실패(isCommitUnknown)의 까닭 */
+export function unknownReason(error) {
+  return error.code === 'INTERNAL_ERROR' ? '서버에 문제가 생겨' : '응답을 받지 못해'
 }
 
 /**
@@ -91,8 +86,8 @@ export function isOutcomeUnknown(error) {
  * @returns {{tone: 'ok'|'warn'|'error', text: string}}
  */
 export function failureNotice(error, notFoundText) {
-  if (isOutcomeUnknown(error)) {
-    return { tone: 'warn', text: '응답을 받지 못해 처리됐는지 알 수 없어요. 다시 누르기 전에 목록에서 확인해 주세요.' }
+  if (isCommitUnknown(error)) {
+    return { tone: 'warn', text: `${unknownReason(error)} 처리됐는지 알 수 없어요. 다시 누르기 전에 목록에서 확인해 주세요.` }
   }
   if (error?.status === 404 && notFoundText) return { tone: 'warn', text: notFoundText }
   return { tone: 'error', text: messageOf(error) }

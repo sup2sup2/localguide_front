@@ -3,6 +3,8 @@
 import { computed, onMounted } from 'vue'
 import { getMySettlements } from '@/api/payments'
 import { formatDate, formatDateTime } from '@/utils/format'
+import SignedOutNotice from '@/components/auth/SignedOutNotice.vue'
+import { useSignedOut } from '@/components/auth/useSignedOut'
 import BaseButton from '@/components/common/BaseButton.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
@@ -15,6 +17,7 @@ const loader = useLoader(getMySettlements)
 const list = computed(() => (Array.isArray(loader.data.value) ? loader.data.value : []))
 const totals = computed(() => settlementTotals(list.value))
 
+const { loggedIn, signedOut } = useSignedOut({ load: loader.load, clear: loader.reset })
 onMounted(loader.load)
 </script>
 
@@ -29,7 +32,13 @@ onMounted(loader.load)
       </template>
     </PageHeader>
 
-    <div class="settlements">
+    <SignedOutNotice
+      v-if="signedOut"
+      class="settlements"
+      view-only
+      message="로그아웃돼 정산 내역을 볼 수 없어요. 다른 탭에서 같은 계정으로 로그인했다면 다시 확인해 주세요."
+    />
+    <div v-else-if="loggedIn" class="settlements">
       <ErrorNotice
         v-if="loader.error.value"
         :error="loader.error.value"

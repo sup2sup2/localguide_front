@@ -106,6 +106,19 @@ afterEach(() => {
 })
 
 describe('투어 상세', () => {
+  it('"투어 목록으로"는 보던 쪽의 목록으로 간다', async () => {
+    const before = window.history.state
+    window.history.replaceState({ back: '/guides?page=2' }, '')
+    try {
+      const { w, router } = await mountView()
+      const go = vi.spyOn(router, 'go').mockImplementation(() => {})
+      await click(w, '투어 목록으로')
+      expect(go.mock.calls).toEqual([[-1]])
+    } finally {
+      window.history.replaceState(before, '')
+    }
+  })
+
   it('비회원: 내용과 코스를 보고, 신청과 문의는 로그인으로 잇는다', async () => {
     const { w } = await mountView({ course: COURSE }, { loggedIn: false })
     expect(w.find('h1').text()).toBe('성곽길 산책')
@@ -215,6 +228,74 @@ describe('참여 신청', () => {
     expect(openDirectRoom).toHaveBeenCalledWith({ targetUserId: '20', recruitId: '3' })
     expect(router.currentRoute.value.path).toBe('/chat/77')
     expect(useChatStore().roomById('77')).toBeTruthy()
+  })
+})
+
+describe('로그인 상태가 바뀐 뒤', () => {
+  const login = () => {
+    setAccessToken('tok')
+    useAuthStore().user = { userId: '9', nickname: '산책가', provider: 'KAKAO' }
+    return flushPromises()
+  }
+
+  it('처음부터 읽지 못하면 다시 시도와 함께 투어 목록으로 가는 길을 보인다', async () => {
+    vi.mocked(api.getGuideRecruit).mockReset()
+    const { w } = await mountView()
+    vi.mocked(api.getGuideRecruit).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    await w.vm.$router.push('/guides/4')
+    await flushPromises()
+    expect(button(w, '다시 시도')).toBeDefined()
+    await click(w, '투어 목록으로')
+    expect(w.vm.$router.currentRoute.value.fullPath).toBe('/guides')
+  })
+
+  it('다시 로그인했는데 읽지 못하면 신청 칸을 보이지 않고, 다시 시도하면 내 신청을 보인다', async () => {
+    const { w } = await mountView({}, { loggedIn: false })
+    vi.mocked(api.getGuideRecruit).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    await login()
+    expect(w.find('h1').text()).toBe('성곽길 산책')
+    expect(w.find('.apply__form').exists()).toBe(false)
+    expect(w.find('.apply__state').text()).toContain('확인하지 못했어요')
+
+    vi.mocked(api.getGuideRecruit).mockResolvedValue({ ...RECRUIT, myApplication: application() })
+    await w.find('.guide__stale button').trigger('click')
+    await flushPromises()
+    expect(w.find('.guide__stale').exists()).toBe(false)
+    expect(w.find('.apply__state').text()).toContain('승인을 기다리고 있어요')
+  })
+
+  it('쓰던 글이 있으면 읽지 못해도 글을 두고 보내기만 막는다', async () => {
+    const { w } = await mountView()
+    await w.find('textarea').setValue('둘이 가요')
+    setAccessToken(null)
+    await flushPromises()
+    vi.mocked(api.getGuideRecruit).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    await login()
+    expect(w.find('textarea').element.value).toBe('둘이 가요')
+    expect(button(w, '참여 신청하기').attributes('disabled')).toBeDefined()
+    await w.find('.apply__form').trigger('submit')
+    expect(api.applyGuideRecruit).not.toHaveBeenCalled()
+  })
+
+  it('신청한 뒤 로그아웃하면 신청 알림을 지우고, 신청하는 중에 로그아웃하면 알리지 않는다', async () => {
+    const { w } = await mountView()
+    const status = () => w.find('.apply [role="status"]').text()
+    vi.mocked(api.applyGuideRecruit).mockResolvedValue(application())
+    await w.find('.apply__form').trigger('submit')
+    await flushPromises()
+    expect(status()).toBe('참여를 신청했어요.')
+    await useAuthStore().logout()
+    await flushPromises()
+    expect(status()).toBe('')
+
+    await login()
+    let finish
+    vi.mocked(api.applyGuideRecruit).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    await w.find('.apply__form').trigger('submit')
+    await useAuthStore().logout()
+    finish(application())
+    await flushPromises()
+    expect(status()).toBe('')
   })
 })
 
@@ -385,5 +466,383 @@ describe('글쓴이', () => {
     expect(w.find('.guide__owner').findAll('a, button')).toHaveLength(0)
     expect(w.findAll('.applicant__actions')).toHaveLength(0)
     expect(w.find('#applicants-title').text()).toBe('신청자')
+  })
+})
+
+describe('신청 글을 쓰다가 로그아웃', () => {
+  async function signOut() {
+    vi.mocked(refreshAccessToken).mockRejectedValue(new ApiError(401, 'INVALID_REFRESH_TOKEN', 'x'))
+    await useAuthStore().logout()
+  }
+
+  it('다시 읽는 동안에도 읽은 뒤에도 글이 남고, 같은 계정으로 다시 로그인하면 신청할 수 있다', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const { w, router } = await mountView()
+    await w.find('textarea').setValue('둘이 가요')
+    let respond
+    vi.mocked(api.getGuideRecruit).mockReturnValueOnce(new Promise((r) => (respond = r)))
+    await signOut()
+    await flushPromises()
+    expect(w.find('textarea').element.value).toBe('둘이 가요')
+    respond(RECRUIT)
+    await flushPromises()
+    expect(w.find('textarea').element.value).toBe('둘이 가요')
+    expect(w.find('.apply__form [role="alert"]').text()).toContain('로그아웃')
+    expect(w.find('.apply__form button[type="submit"]').attributes('disabled')).toBeDefined()
+    await w.find('.apply__form').trigger('submit')
+    expect(api.applyGuideRecruit).not.toHaveBeenCalled()
+    await router.push('/login')
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/guides/3')
+
+    vi.mocked(refreshAccessToken).mockImplementation(async () => {
+      setAccessToken('tok2')
+      return { userId: '9', accessToken: 'tok2' }
+    })
+    vi.mocked(api.applyGuideRecruit).mockResolvedValue(application())
+    await click(w, '로그인 다시 확인')
+    await w.find('.apply__form').trigger('submit')
+    await flushPromises()
+    expect(api.applyGuideRecruit).toHaveBeenCalledWith('3', { message: '둘이 가요' })
+    confirm.mockRestore()
+  })
+
+  it('보내다가 계정이 바뀐 것을 알아도 글과 이유가 남고, 쓰던 글이 없으면 로그인 버튼으로 바뀐다', async () => {
+    const { w } = await mountView()
+    await w.find('textarea').setValue('둘이 가요')
+    vi.mocked(api.applyGuideRecruit).mockImplementation(async () => {
+      setAccessToken(null)
+      throw new ApiError(401, 'ACCOUNT_CHANGED', 'x')
+    })
+    await w.find('.apply__form').trigger('submit')
+    await flushPromises()
+    expect(w.find('textarea').element.value).toBe('둘이 가요')
+    expect(w.find('.apply__form [role="alert"]').text()).toContain('다른 계정')
+    wrapper.unmount()
+    const { w: empty } = await mountView()
+    await signOut()
+    await flushPromises()
+    expect(empty.find('textarea').exists()).toBe(false)
+    expect(empty.text()).toContain('로그인하고 신청하기')
+  })
+
+  it('다시 읽는 동안에도 앞 회원의 신청 상태와 관리 버튼은 보이지 않는다', async () => {
+    const { w } = await mountView({ myApplication: application() })
+    vi.mocked(api.getGuideRecruit).mockReturnValueOnce(new Promise(() => {}))
+    await signOut()
+    await flushPromises()
+    expect(w.text()).not.toContain('승인을 기다리고 있어요')
+  })
+})
+
+/** 다음 화면의 파일을 받는 중에 멈춘 이동. finish(false)면 받지 못해 이 화면에 남는다 */
+function holdLeaving(router, path) {
+  let finish
+  router.beforeResolve((to) => (to.path === path ? new Promise((r) => (finish = r)) : true))
+  return { leaving: router.push(path), finish: (ok) => finish(ok) }
+}
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+describe('문의하는 중에 나가기', () => {
+  async function inquiring() {
+    const request = deferred()
+    vi.mocked(openDirectRoom).mockReturnValue(request.promise)
+    const mounted = await mountView()
+    await click(mounted.w, '가이드에게 문의하기')
+    return { ...mounted, request }
+  }
+
+  it('다른 화면으로 갔으면 늦은 응답이 채팅방으로 데려가지 않고, 방은 목록에 남긴다', async () => {
+    const { router, request } = await inquiring()
+    await router.push('/guides')
+    request.resolve({ roomId: '77' })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/guides')
+    expect(useChatStore().roomById('77')).toBeTruthy()
+  })
+
+  it('다음 화면을 받는 동안에도 옮기지 않고, 받지 못해 남았으면 다시 문의할 수 있다', async () => {
+    const { w, router, request } = await inquiring()
+    const { leaving, finish } = holdLeaving(router, '/guides')
+    await flushPromises()
+    request.resolve({ roomId: '77' })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/guides/3')
+    finish(false)
+    await leaving
+    await click(w, '가이드에게 문의하기')
+    expect(router.currentRoute.value.path).toBe('/chat/77')
+  })
+
+  it('그사이 로그아웃했으면 로그인 화면으로 데려가지 않고, 앞 회원의 방을 목록에 넣지 않는다', async () => {
+    const { router, request } = await inquiring()
+    setAccessToken(null)
+    await flushPromises()
+    request.resolve({ roomId: '77', unreadCount: 2 })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/guides/3')
+    expect(useChatStore().rooms).toEqual([])
+    expect(useChatStore().unreadTotal).toBe(0)
+  })
+
+  it('나가기 확인 창에서 머무르면 하던 문의가 이어진다', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const request = deferred()
+    vi.mocked(openDirectRoom).mockReturnValue(request.promise)
+    const { w, router } = await mountView()
+    await w.find('textarea').setValue('둘이 가요')
+    await click(w, '가이드에게 문의하기')
+    setAccessToken(null)
+    await flushPromises()
+    await router.push('/guides')
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/guides/3')
+    confirm.mockReturnValue(true)
+    vi.mocked(refreshAccessToken).mockImplementation(async () => {
+      setAccessToken('tok2')
+      return { userId: '9', accessToken: 'tok2' }
+    })
+    await click(w, '로그인 다시 확인')
+    request.resolve({ roomId: '77' })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/chat/77')
+    confirm.mockRestore()
+  })
+})
+
+describe('결제창을 여는 중에 나가기', () => {
+  const APPROVED = { myApplication: application({ status: 'APPROVED', paymentStatus: 'UNPAID' }) }
+
+  it('다음 화면을 받는 동안에도 결제창을 닫고 늦은 주문으로 열지 않는다. 남았으면 다시 결제할 수 있다', async () => {
+    const order = deferred()
+    vi.mocked(createPaymentOrder).mockReturnValueOnce(order.promise)
+    const { w, router } = await mountView(APPROVED)
+    await click(w, '참가비 10,000원 결제하기')
+    const { leaving, finish } = holdLeaving(router, '/guides')
+    await flushPromises()
+    expect(closePaymentWindow).toHaveBeenCalledTimes(1)
+    order.resolve({ orderId: 'masil-1' })
+    await flushPromises()
+    expect(openPaymentWindow).not.toHaveBeenCalled()
+    finish(false)
+    await leaving
+    vi.mocked(createPaymentOrder).mockResolvedValue({ orderId: 'masil-1' })
+    vi.mocked(openPaymentWindow).mockResolvedValue(true)
+    await click(w, '참가비 10,000원 결제하기')
+    expect(openPaymentWindow).toHaveBeenCalledWith({ orderId: 'masil-1' }, '3')
+  })
+})
+
+describe('앞 회원의 알림과 확인 창', () => {
+  const OWN = { editable: true, guideId: '9' }
+  const notice = (w) => w.find('.guide > [role="status"]').text()
+  const guideDialog = (w) => w.find('.guide > dialog')
+
+  it('처리한 뒤 로그아웃하면 결과 알림과 오류를 지운다', async () => {
+    const { w } = await mountView(OWN)
+    vi.mocked(api.closeGuideRecruit).mockResolvedValue({ ...RECRUIT, ...OWN, status: 'CLOSED' })
+    await click(w, '모집 마감')
+    await click(w, '마감하기')
+    expect(notice(w)).toBe('모집을 마감했어요.')
+    vi.mocked(api.cancelGuideRecruit).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    await useAuthStore().logout()
+    await flushPromises()
+    expect(notice(w)).toBe('')
+  })
+
+  it('실패한 뒤 로그아웃하면 오류를 지운다', async () => {
+    const { w } = await mountView(OWN)
+    vi.mocked(api.closeGuideRecruit).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    await click(w, '모집 마감')
+    await click(w, '마감하기')
+    expect(w.find('.guide__error').exists()).toBe(true)
+    await useAuthStore().logout()
+    await flushPromises()
+    expect(w.find('.guide__error').exists()).toBe(false)
+  })
+
+  it('요청하는 중에 로그아웃하면 확인 창이 닫히고 알리지 않는다', async () => {
+    const request = deferred()
+    vi.mocked(api.closeGuideRecruit).mockReturnValue(request.promise)
+    const { w } = await mountView(OWN)
+    await click(w, '모집 마감')
+    await click(w, '마감하기')
+    expect(guideDialog(w).element.open).toBe(true)
+    await useAuthStore().logout()
+    await flushPromises()
+    expect(guideDialog(w).element.open).toBe(false)
+    request.resolve({ ...RECRUIT, status: 'CLOSED' })
+    await flushPromises()
+    expect(notice(w)).toBe('')
+  })
+
+  it.each([
+    ['마감', OWN, '모집 마감', '마감하기', 'closeGuideRecruit'],
+    ['신청', {}, '신청하기', null, 'applyGuideRecruit'],
+  ])('%s을 기다리다 로그아웃한 뒤 온 오류는 보이지 않는다', async (_name, over, open, confirm, request) => {
+    const answer = deferred()
+    vi.mocked(api[request]).mockReturnValue(answer.promise)
+    const { w } = await mountView(over)
+    if (confirm) {
+      await click(w, open)
+      await click(w, confirm)
+    } else {
+      await w.find('.apply__form').trigger('submit')
+    }
+    expect(api[request]).toHaveBeenCalled()
+    await useAuthStore().logout()
+    await flushPromises()
+    answer.reject(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    await flushPromises()
+    expect(w.text()).not.toContain('서버에 문제가 생겼어요')
+  })
+
+  it.each([
+    ['세션 만료', 'UNAUTHORIZED', '로그인'],
+    ['계정 변경', 'ACCOUNT_CHANGED', '다른 계정'],
+  ])('%s로 실패하면 그 이유는 남는다', async (_name, code, text) => {
+    const { w } = await mountView(OWN)
+    vi.mocked(api.closeGuideRecruit).mockImplementation(async () => {
+      setAccessToken(null)
+      throw new ApiError(401, code, 'x')
+    })
+    await click(w, '모집 마감')
+    await click(w, '마감하기')
+    expect(guideDialog(w).element.open).toBe(false)
+    expect(w.find('.guide__error').text()).toContain(text)
+  })
+
+  it('다른 투어로 옮기면 앞 투어의 늦은 오류를 보이지 않는다', async () => {
+    const request = deferred()
+    vi.mocked(api.closeGuideRecruit).mockReturnValue(request.promise)
+    const { w, router } = await mountView(OWN)
+    await click(w, '모집 마감')
+    await click(w, '마감하기')
+    await router.push('/guides/4')
+    await flushPromises()
+    request.reject(new ApiError(409, 'RECRUIT_NOT_OPEN', 'x'))
+    await flushPromises()
+    expect(w.find('.guide__error').exists()).toBe(false)
+    expect(guideDialog(w).element.open).toBe(false)
+    expect(vi.mocked(api.getGuideRecruit).mock.calls.map((c) => c[0])).toEqual(['3', '4'])
+  })
+
+  it('신청 칸의 오류와 신청 취소 창도 로그아웃하면 사라진다', async () => {
+    const { w } = await mountView({ myApplication: application() })
+    vi.mocked(openDirectRoom).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    await click(w, '가이드에게 문의하기')
+    expect(w.find('.apply').text()).toContain('서버에 문제가 생겼어요')
+    await click(w, '신청 취소')
+    expect(w.find('.apply dialog').element.open).toBe(true)
+    await useAuthStore().logout()
+    await flushPromises()
+    expect(w.find('.apply').text()).not.toContain('서버에 문제가 생겼어요')
+    expect(w.find('.apply dialog').element.open).toBe(false)
+  })
+})
+
+describe('보내다가 로그인이 풀려 누른 구역이 사라졌을 때', () => {
+  const PAY = '참가비 10,000원 결제하기'
+  const approved = { myApplication: application({ status: 'APPROVED' }) }
+  const side = (w) => w.find('.guide__side')
+  const REASON = '로그인이 필요해요'
+
+  /** 구역마다 여는 값, 누르기, 보내는 요청 */
+  const CASES = [
+    ['승인', { editable: true, guideId: '9' }, (w) => w.find('button[aria-label="산책가님 승인"]').trigger('click'), api.approveApplication],
+    [
+      '거절',
+      { editable: true, guideId: '9' },
+      async (w) => {
+        await w.find('button[aria-label="산책가님 거절"]').trigger('click')
+        await click(w, '거절하기')
+      },
+      api.rejectApplication,
+    ],
+    ['결제하기', approved, (w) => button(w, PAY).trigger('click'), createPaymentOrder],
+  ]
+
+  /** 요청을 보내 둔다. 로그아웃된 뒤에는 앞 회원의 신청과 권한이 없는 투어를 읽는다 */
+  async function sending(over, press, request) {
+    const answer = deferred()
+    vi.mocked(api.getGuideApplications).mockResolvedValue([application()])
+    vi.mocked(request).mockReturnValue(answer.promise)
+    const mounted = await mountView(over)
+    await press(mounted.w)
+    await flushPromises()
+    expect(request).toHaveBeenCalledTimes(1)
+    vi.mocked(api.getGuideRecruit).mockResolvedValue(RECRUIT)
+    return { ...mounted, answer }
+  }
+  const login = () => {
+    setAccessToken('tok')
+    useAuthStore().user = { userId: '9', nickname: '산책가', provider: 'KAKAO' }
+    return flushPromises()
+  }
+
+  it.each(CASES)('%s: 세션이 끝난 이유를 그 자리에 보이고, 다시 로그인하면 지운다', async (_name, over, press, request) => {
+    const { w, answer } = await sending(over, press, request)
+    setAccessToken(null)
+    answer.reject(new ApiError(401, 'UNAUTHORIZED', 'x'))
+    await flushPromises()
+    expect(side(w).find('[role="alert"]').text()).toContain(REASON)
+    expect(side(w).text()).toContain('로그인하고 신청하기')
+    await login()
+    expect(side(w).find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it.each(CASES)('%s: 직접 로그아웃했거나, 다시 로그인한 뒤거나, 다른 오류면 보이지 않는다', async (_name, over, press, request) => {
+    const { w, answer } = await sending(over, press, request)
+    await useAuthStore().logout()
+    answer.reject(new ApiError(401, 'SESSION_ENDED', 'x'))
+    await flushPromises()
+    expect(side(w).find('[role="alert"]').exists()).toBe(false)
+    w.unmount()
+
+    vi.mocked(request).mockClear()
+    const again = await sending(over, press, request)
+    setAccessToken(null)
+    await flushPromises()
+    await login()
+    again.answer.reject(new ApiError(401, 'UNAUTHORIZED', 'x'))
+    await flushPromises()
+    expect(side(again.w).find('[role="alert"]').exists()).toBe(false)
+    again.w.unmount()
+
+    vi.mocked(request).mockClear()
+    const other = await sending(over, press, request)
+    setAccessToken(null)
+    await flushPromises()
+    other.answer.reject(new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    await flushPromises()
+    expect(side(other.w).find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it.each(CASES)('%s: 다른 투어로 옮긴 뒤 온 이유는 보이지 않는다', async (_name, over, press, request) => {
+    const { w, router, answer } = await sending(over, press, request)
+    await router.push('/guides/4')
+    setAccessToken(null)
+    await flushPromises()
+    answer.reject(new ApiError(401, 'UNAUTHORIZED', 'x'))
+    await flushPromises()
+    expect(side(w).find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('요청하지 않은 채 세션이 끝나면 오류를 보이지 않는다', async () => {
+    const { w } = await mountView(approved)
+    vi.mocked(api.getGuideRecruit).mockResolvedValue(RECRUIT)
+    setAccessToken(null)
+    await flushPromises()
+    expect(side(w).text()).toContain('로그인하고 신청하기')
+    expect(side(w).find('[role="alert"]').exists()).toBe(false)
   })
 })

@@ -3,6 +3,9 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { getAdminUsers, runTourSync } from '@/api/admin'
 import { useAuthStore } from '@/stores/auth'
 
+/** 판별하며 받은 회원 목록을 요약이 다시 읽지 않고 쓰는 시간 */
+const CHECK_REUSE_MS = 5000
+
 /** 서버가 관리자 권한이 없다고 답했는지. INVALID_ORIGIN(403)은 토큰 재발급 문제라 권한과 상관없다. */
 function isForbidden(error) {
   return error?.status === 403 && error.code !== 'INVALID_ORIGIN'
@@ -38,12 +41,15 @@ export const useAdminStore = defineStore('admin', () => {
   // 회원이 바뀔 때마다 늘린다. 그전에 보낸 요청의 늦은 응답을 버리는 기준이다.
   let epoch = 0
   let inFlight = null
+  /** 판별하며 받은 회원 목록과 받은 때. 요약의 전체 회원 수와 같은 요청이다 @type {{page: object, at: number}|null} */
+  let checked = null
 
   watch(
     () => auth.user?.userId ?? null,
     () => {
       epoch += 1
       inFlight = null
+      checked = null
       status.value = 'idle'
       error.value = null
       syncRunning.value = false
@@ -58,8 +64,9 @@ export const useAdminStore = defineStore('admin', () => {
     const started = epoch
     status.value = 'checking'
     try {
-      await getAdminUsers({ page: 1, size: 1 })
+      const page = await getAdminUsers({ page: 1, size: 1 })
       if (started !== epoch) return
+      checked = { page, at: Date.now() } // 상태가 바뀌면 요약이 바로 그려지므로 먼저 둔다
       status.value = 'admin'
       error.value = null
     } catch (e) {
@@ -77,6 +84,13 @@ export const useAdminStore = defineStore('admin', () => {
     if (!auth.user || status.value === 'admin' || status.value === 'denied') return
     if (!inFlight) inFlight = request()
     await inFlight
+  }
+
+  /** 막 판별하며 받은 회원 목록을 한 번만 돌려준다. 없거나 오래됐으면 null. @returns {object|null} */
+  function takeCheckedUsers() {
+    const last = checked
+    checked = null
+    return last && Date.now() - last.at < CHECK_REUSE_MS ? last.page : null
   }
 
   /**
@@ -143,6 +157,7 @@ export const useAdminStore = defineStore('admin', () => {
     syncRunning,
     syncOutcome,
     check,
+    takeCheckedUsers,
     guard,
     runTask,
     runSync,

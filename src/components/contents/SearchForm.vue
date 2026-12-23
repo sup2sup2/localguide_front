@@ -1,6 +1,7 @@
 <script setup>
 // 동네(시/도 → 시/군/구) + 키워드 검색 폼. sage 바탕 위에 흰 입력(원본 6안 히어로 폼).
-// 지역 값은 부모가 가진다. 키워드는 제출할 때 submit 이벤트로 넘긴다.
+// 지역 값은 부모가 가진다. 키워드는 제출할 때 submit 이벤트로, 지역을 바꿀 때 region-change에 함께 넘긴다
+// (바꾸는 순간 새로 찾는 화면에서 쓰던 검색어가 빠지지 않게).
 import { ref, useId, watch } from 'vue'
 import RegionSelect from './RegionSelect.vue'
 import { KEYWORD_MAX, clipKeyword } from './exploreQuery'
@@ -26,6 +27,12 @@ watch(
   },
 )
 
+/** 적용된 검색어로 칸을 되돌린다. keyword가 그대로면 watch가 돌지 않아 쓰다 만 글자가 남는다 */
+function fill(keyword) {
+  kw.value = keyword
+}
+defineExpose({ fill })
+
 function onSubmit() {
   // maxlength는 UTF-16 단위라 코드 포인트 기준 100자보다 짧거나 같다. 제출할 때 한 번 더 코드 포인트로 맞춘다.
   emit('submit', { keyword: clipKeyword(kw.value) })
@@ -37,22 +44,24 @@ function onSubmit() {
     <RegionSelect
       :sido-code="sidoCode"
       :sigungu-code="sigunguCode"
-      @change="emit('region-change', $event)"
+      @change="emit('region-change', { ...$event, keyword: clipKeyword(kw) })"
       @invalid="emit('region-invalid', $event)"
       @names="emit('region-names', $event)"
     />
     <label :for="kwId" class="sr-only">키워드</label>
-    <input
-      :id="kwId"
-      v-model="kw"
-      class="search-form__input"
-      type="search"
-      :maxlength="KEYWORD_MAX"
-      placeholder="골목, 가게 이름, 주소"
-      enterkeyhint="search"
-      autocomplete="off"
-    />
-    <button type="submit" class="search-form__submit">찾기</button>
+    <div class="search-form__row">
+      <input
+        :id="kwId"
+        v-model="kw"
+        class="search-form__input"
+        type="search"
+        :maxlength="KEYWORD_MAX"
+        placeholder="골목, 가게 이름, 주소"
+        enterkeyhint="search"
+        autocomplete="off"
+      />
+      <button type="submit" class="search-form__submit">찾기</button>
+    </div>
   </form>
 </template>
 
@@ -64,8 +73,18 @@ function onSubmit() {
   max-width: 640px;
 }
 
+/* 버튼만 다음 줄에 혼자 남지 않게 입력칸과 한 묶음으로 둔다 */
+.search-form__row {
+  flex: 1 1 310px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 크게 확대해 정말 좁으면 버튼이 아래로 내려가 그 줄을 채운다 */
 .search-form__input {
-  flex: 1 1 220px;
+  flex: 1000 1 100px;
   min-width: 0;
   min-height: 52px;
   padding: 0 16px;
@@ -83,7 +102,7 @@ function onSubmit() {
 }
 
 .search-form__submit {
-  flex: 0 0 auto;
+  flex: 1 0 auto;
   min-height: 52px;
   padding: 0 26px;
   border: 0;

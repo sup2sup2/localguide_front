@@ -8,8 +8,10 @@ import {
   courseRoute,
   hasCoords,
   isRouteConsistent,
+  isSavedCourse,
   moveItem,
   nextHour,
+  parseInputValue,
   routeKey,
   stopProblem,
   toInputValue,
@@ -230,6 +232,11 @@ describe('기타', () => {
     expect(toInputValue(nextHour(new Date(2026, 11, 21, 23, 0)))).toBe('2026-12-22T00:00')
   })
 
+  it('연도를 치는 중인 값은 아직 비어 있는 것으로 본다', () => {
+    for (const v of ['', '0002-12-21T09:00', '0020-12-21T09:00', '0202-12-21T09:00']) expect(parseInputValue(v)).toBeNull()
+    expect(toInputValue(parseInputValue('2026-12-21T09:00'))).toBe('2026-12-21T09:00')
+  })
+
   it('withObject는 받침에 맞춰 을/를을 붙인다', () => {
     expect(withObject('백석동천 터')).toBe('백석동천 터를')
     expect(withObject('남산공원')).toBe('남산공원을')
@@ -309,4 +316,21 @@ describe('hasCoords (공용 지도 isValidLatLng 사용)', () => {
     expect(withTopic('남산공원')).toBe('남산공원은')
     expect(withTopic('백석동천 터', { quote: true })).toBe('"백석동천 터"는')
   })
+})
+
+it('isSavedCourse: 서버가 반올림한 좌표까지 맞춰 보고, 하나라도 다르면 다른 코스다', () => {
+  const body = buildCourseRequest({
+    title: '산책', departure: { ...dep, lat: 37.59212345678 }, arrival: arr, departureTime: time, travelMode: 'WALK',
+    stops: [stopA, stopB], route: null,
+  })
+  const saved = {
+    title: '산책', departure: { ...dep, lat: 37.5921235 }, arrival: arr, departureTime: '2026-12-21T09:00:00', travelMode: 'WALK',
+    stops: [{ ...stopB, stopOrder: 2 }, { ...stopA, stopOrder: 1 }],
+  }
+  expect(isSavedCourse(saved, body)).toBe(true)
+  const others = [
+    { title: '다름' }, { travelMode: 'CAR' }, { departureTime: '2026-12-21T09:01:00' }, { arrival: dep }, { stops: [] },
+    { stops: [{ ...stopA, stopOrder: 2 }, { ...stopB, stopOrder: 1 }] },
+  ]
+  for (const other of others) expect(isSavedCourse({ ...saved, ...other }, body)).toBe(false)
 })

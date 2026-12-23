@@ -1,6 +1,7 @@
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import BaseButton from './BaseButton.vue'
+import { createPressGuard } from './pressGuard'
 
 const props = defineProps({
   /** v-model:open */
@@ -26,15 +27,26 @@ let returnFocusTo = null
 // hide()가 el.close()를 불러 생기는 close 이벤트를 브라우저가 직접 닫은 경우와 구분한다
 let closingByHide = false
 
+const guard = createPressGuard()
+/** 연 직후의 누름을 무시한다. 누르며 옮겨 간 포커스는 취소 버튼으로 되돌린다 */
+function onClickCapture(e) {
+  if (guard.block(e)) focusCancel()
+}
+
+function focusCancel() {
+  cancelButton.value?.$el?.focus?.()
+}
+
 async function show() {
   const el = dialog.value
   if (!el || el.open) return
   returnFocusTo = document.activeElement
   if (typeof el.showModal === 'function') el.showModal()
   else el.setAttribute('open', '')
+  guard.start()
   await nextTick()
   // 실수로 확인하지 않도록 처음 포커스는 취소 버튼에 둔다
-  cancelButton.value?.$el?.focus?.()
+  focusCancel()
 }
 
 function hide() {
@@ -119,6 +131,7 @@ onBeforeUnmount(() => {
     class="confirm-dialog"
     :aria-labelledby="titleId"
     :aria-describedby="message || $slots.default ? descId : undefined"
+    @click.capture="onClickCapture"
     @cancel="onNativeCancel"
     @close="onNativeClose"
     @mousedown="onMouseDown"

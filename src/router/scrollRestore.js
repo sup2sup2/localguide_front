@@ -13,6 +13,8 @@ export const MAX_WAIT_MS = 5000
 export const SETTLE_MS = 300
 /** 옮긴 뒤 높이가 이만큼 그대로면 끝낸다 */
 export const HOLD_MS = 1000
+/** 높이가 바뀐 뒤 이만큼의 프레임 안에 움직였으면 브라우저가 옮긴 것일 수 있다. 느린 기기에서도 맞게 ms로 세지 않는다 */
+const SHIFT_FRAMES = 2
 /** 되돌리기 전에 떠난 화면과 새로고침한 화면의 위치. 새로고침해도 남게 sessionStorage에 둔다 */
 export const STORAGE_KEY = 'masil:scroll'
 
@@ -26,13 +28,15 @@ let kept = readKept()
 /**
  * 지금 화면의 방문 기록. target은 되돌릴 위치이고, 다 되돌렸거나 사용자가 스크롤했으면 null이다.
  * keep은 이동을 시작할 때 target을 남기기로 했는지다. path가 비어 있으면 아직 첫 화면을 그리기 전이다.
+ * height는 마지막으로 본 문서 높이, grew와 shrank는 그 뒤로 늘고 준 양, frames는 높이가 바뀐 뒤 지난 프레임 수다.
  */
 let entry = newEntry('')
 /** 옮기는 일을 그만두는 함수. 옮기는 중이 아니면 null */
 let stop = null
 
 function newEntry(path) {
-  return { position: window.history.state?.position ?? -1, path, target: null, lastY: 0, keep: false }
+  const position = window.history.state?.position ?? -1
+  return { position, path, target: null, keep: false, lastY: 0, height: 0, grew: 0, shrank: 0, frames: 0 }
 }
 
 function readKept() {
@@ -58,11 +62,31 @@ function maxScroll() {
 
 const isBusy = () => !!document.querySelector(BUSY)
 
-/** 여기서 옮기지 않았는데 위치가 바뀌었는지. 문서가 짧아져 끝으로 밀린 것은 뺀다 */
+/**
+ * 여기서 옮기지 않았는데 위치가 바뀌었는지. 브라우저가 옮긴 두 경우는 뺀다.
+ * - 문서가 짧아져 끝으로 밀렸다
+ * - 위쪽 내용의 높이가 바뀌어 스크롤 고정(scroll anchoring)이 따라 옮겼다. Chrome은 overflow-anchor를 꺼도 옮길 때가 있다
+ * 뒤의 것은 이벤트로 가릴 수 없어, 높이가 바뀐 직후에 같은 쪽으로 바뀐 양까지 움직인 것만 한 번 인정한다.
+ * 그 밖에는 사용자가 옮긴 것으로 본다. 위치를 되찾지 못하는 것보다 스크롤한 사용자를 끌고 가는 것이 더 나쁘다.
+ */
 function movedByUser() {
   const y = window.scrollY
-  const pushed = y < entry.lastY && y >= maxScroll() - 1
-  if (Math.abs(y - entry.lastY) > 1 && !pushed) return true
+  const moved = y - entry.lastY
+  const { scrollHeight } = document.documentElement
+  // 그만둔 뒤에는 프레임을 세지 않으므로 지금 바뀐 높이만 본다
+  if (!stop || entry.frames > SHIFT_FRAMES) entry.grew = entry.shrank = 0
+  if (scrollHeight !== entry.height) {
+    if (scrollHeight > entry.height) entry.grew += scrollHeight - entry.height
+    else entry.shrank += entry.height - scrollHeight
+    entry.height = scrollHeight
+    entry.frames = 0
+  }
+  if (Math.abs(moved) > 1) {
+    const pushed = moved < 0 && y >= maxScroll() - 1
+    const shifted = moved > 0 ? moved <= entry.grew + 1 : -moved <= entry.shrank + 1
+    if (!pushed && !shifted) return true
+    entry.grew = entry.shrank = 0
+  }
   entry.lastY = y
   return false
 }
@@ -156,6 +180,7 @@ export function restoreScroll({ left = 0, top = 0 }) {
       forgetTarget()
       return
     }
+    entry.frames += 1
     const now = performance.now()
     if (root.scrollHeight !== height) {
       height = root.scrollHeight
@@ -166,7 +191,10 @@ export function restoreScroll({ left = 0, top = 0 }) {
     const still = now - changedAt
     if (max >= top - 1 || (!busy && still >= SETTLE_MS)) {
       const goal = Math.min(top, max)
-      if (Math.abs(window.scrollY - goal) > 1) window.scrollTo({ left, top: goal })
+      if (Math.abs(window.scrollY - goal) > 1) {
+        window.scrollTo({ left, top: goal })
+        entry.grew = entry.shrank = 0 // 앞서 바뀐 높이로 이 뒤의 이동까지 설명하지 않는다
+      }
       applied = true
     }
     entry.lastY = window.scrollY
@@ -180,6 +208,7 @@ export function restoreScroll({ left = 0, top = 0 }) {
 
   entry.target = { left, top }
   entry.lastY = window.scrollY
+  entry.height = root.scrollHeight
   stop = stopMoving
   // 브라우저의 스크롤 고정(위쪽 내용이 늘면 위치를 밀어 줌)이 사용자의 스크롤로 보이지 않게 잠시 끈다
   root.style.overflowAnchor = 'none'

@@ -1,8 +1,9 @@
 <script setup>
 // 코스 상세(공개 라우트). 백엔드는 작성자(또는 공개 글에 연결된 코스)만 보여 주고, 아니면 404 NOT_FOUND다.
-import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { deleteCourse, getCourse } from '@/api/courses'
+import { ApiError } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime, formatDistance, formatDuration } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
@@ -10,7 +11,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import CourseStopList from '@/components/courses/CourseStopList.vue'
-import { buildMarkers, courseLegs, sortedStops, toPoint, travelModeLabel } from '@/components/courses/courseModel'
+import { MY_COURSES_PATH, buildMarkers, courseLegs, sortedStops, toPoint, travelModeLabel } from '@/components/courses/courseModel'
 import MapView from '@/components/map/MapView.vue'
 import { toLatLngs } from '@/components/map/geo'
 
@@ -21,8 +22,11 @@ const props = defineProps({
 const router = useRouter()
 const auth = useAuthStore()
 
+/** 보는 사람. 로그인 확인 전에는 null이고, 확인이 끝나면 회원 ID나 빈 문자열이다. */
+const viewer = computed(() => (auth.ready ? auth.user?.userId || '' : null))
+
 const course = ref(null)
-const loading = ref(false)
+const loading = ref(true) // 로그인 확인을 기다리는 동안에도 불러오는 중으로 보인다
 const error = ref(null)
 let seq = 0
 
@@ -64,8 +68,6 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    // 새로고침 직후에는 로그인 확인(refresh)이 끝나야 작성자로 조회된다.
-    await auth.init()
     const data = await getCourse(props.courseId)
     if (id !== seq) return
     course.value = data
@@ -79,12 +81,53 @@ async function load() {
   }
 }
 
-watch(() => props.courseId, load, { immediate: true })
+watch(notFound, (nf) => {
+  if (nf) document.title = '볼 수 없는 코스예요 | Masil'
+})
 
 // ---- 삭제 ----
 const confirmOpen = ref(false)
 const deleting = ref(false)
 const deleteError = ref(null)
+
+// 비공개 코스와 수정·삭제는 만든 사람에게만 보이므로, 로그아웃하거나 다른 코스로 옮기면 바로 치우고 다시 읽는다.
+// 세션이 끝나며 실패한 요청의 오류는 토큰을 비운 뒤에 오므로, 바로(sync) 비워야 그 이유가 지워지지 않는다.
+watch(
+  [() => props.courseId, viewer],
+  () => {
+    seq += 1
+    if (course.value) document.title = '코스 보기 | Masil' // 비공개 코스의 이름을 남기지 않는다
+    course.value = null
+    deleteError.value = null
+    confirmOpen.value = false
+  },
+  { flush: 'sync' },
+)
+// 새로고침 직후에는 로그인 확인(refresh)이 끝나야 작성자로 조회된다.
+auth.init()
+watch(
+  [() => props.courseId, viewer],
+  () => {
+    if (viewer.value !== null) load()
+  },
+  { immediate: true },
+)
+
+/** 이 화면을 떠났거나 떠나는 중인지. 늦게 온 삭제 응답이 다른 화면에서 마이페이지로 데려가지 않게 한다 */
+let left = false
+onBeforeRouteLeave(() => {
+  left = true
+})
+onBeforeUnmount(() => {
+  left = true
+  seq += 1 // 늦게 온 코스가 옮겨 간 화면의 탭 제목을 바꾸지 않게 한다
+})
+
+/** 로그인이 풀려 볼 수 없게 됐으면 그 이유 */
+const blockedReason = computed(() => {
+  if (auth.isLoggedIn) return null
+  return deleteError.value || (auth.signedOutError ? 'ACCOUNT_SWITCHED' : null)
+})
 
 function askDelete() {
   deleteError.value = null
@@ -94,11 +137,29 @@ function askDelete() {
 async function onDelete() {
   if (deleting.value) return
   deleting.value = true
+  left = false // 나가려다 다음 화면을 받지 못해 남았을 수 있다
+  const id = props.courseId
+  const by = viewer.value
   try {
-    await deleteCourse(props.courseId)
+    try {
+      await deleteCourse(id)
+    } catch (e) {
+      if (e?.status !== 404) throw e // 없으면 이미 지워진 것이다(응답을 놓쳤거나 다른 창에서 지움)
+    }
+    if (id !== props.courseId) return
     confirmOpen.value = false
-    router.replace('/courses')
+    if (!left && viewer.value === by) {
+      router.replace(MY_COURSES_PATH)
+      return
+    }
+    // 나가지 못하고 남거나 그사이 로그아웃해도 지운 코스를 보이지 않는다. 다시 읽던 것이 되살리지 않게 함께 버린다
+    seq += 1
+    loading.value = false
+    course.value = null
+    error.value = new ApiError(404, 'NOT_FOUND')
   } catch (e) {
+    if (id !== props.courseId) return
+    if (viewer.value !== by && e?.status !== 401) return // 앞 회원의 오류다. 401은 로그인이 풀린 이유라 남긴다
     deleteError.value = e
     confirmOpen.value = false
   } finally {
@@ -116,19 +177,22 @@ async function onDelete() {
     <div v-else-if="error && notFound" class="container page">
       <section class="blocked" aria-labelledby="blocked-title">
         <h1 id="blocked-title" class="blocked__title">볼 수 없는 코스예요</h1>
+        <ErrorNotice v-if="blockedReason" class="blocked__reason" :error="blockedReason" />
         <p class="blocked__desc">
           지워졌거나, 만든 사람만 볼 수 있는 코스예요.
           <template v-if="!auth.isLoggedIn">내가 만든 코스라면 로그인한 뒤 다시 열어 주세요.</template>
         </p>
         <div class="blocked__actions">
           <BaseButton v-if="!auth.isLoggedIn" :to="loginTo">로그인하기</BaseButton>
-          <BaseButton v-else to="/courses" variant="secondary">내 코스 목록</BaseButton>
+          <BaseButton v-else :to="MY_COURSES_PATH" variant="secondary">내 코스 목록</BaseButton>
         </div>
       </section>
     </div>
 
     <div v-else-if="error" class="container page">
       <ErrorNotice :error="error" retry :retrying="loading" @retry="load" />
+      <BaseButton v-if="auth.isLoggedIn" class="detail__leave" :to="MY_COURSES_PATH" variant="secondary">내 코스 목록</BaseButton>
+      <BaseButton v-else class="detail__leave" to="/courses" variant="secondary">마실 코스 보기</BaseButton>
     </div>
 
     <template v-else-if="course">
@@ -176,6 +240,10 @@ async function onDelete() {
 </template>
 
 <style scoped>
+.detail__leave {
+  margin-top: 24px;
+}
+
 .detail__band {
   background: var(--c-sage);
 }
@@ -260,6 +328,10 @@ async function onDelete() {
 
 .blocked__title {
   font-size: clamp(26px, 3.4vw, 34px);
+}
+
+.blocked__reason {
+  margin-top: 12px;
 }
 
 .blocked__desc {

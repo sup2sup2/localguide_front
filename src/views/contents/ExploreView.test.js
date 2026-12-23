@@ -13,6 +13,8 @@ const { default: ExploreView } = await import('./ExploreView.vue')
 
 const Blank = { template: '<div />' }
 let wrapper = null
+/** 요청에 취소 신호를 함께 넘긴다 */
+const SIGNAL = { signal: expect.any(AbortSignal) }
 
 function tour(id, title = `장소 ${id}`) {
   return {
@@ -108,7 +110,7 @@ describe('ExploreView 쿼리 동기화', () => {
       keyword: '궁',
       sort: 'title',
       page: 2,
-    })
+    }, SIGNAL)
 
     const selected = w.findAll('[role="tab"]').find((t) => t.attributes('aria-selected') === 'true')
     expect(selected.text()).toBe('관광공사 정보')
@@ -126,7 +128,7 @@ describe('ExploreView 쿼리 동기화', () => {
     const { router } = await mountAt('/explore?source=BLOG&contentTypeId=99&page=abc&sort=zzz&sigunguCode=11110')
     expect(router.currentRoute.value.fullPath).toBe('/explore')
     expect(getContents).toHaveBeenCalledTimes(1)
-    expect(getContents).toHaveBeenCalledWith({ page: 1 })
+    expect(getContents).toHaveBeenCalledWith({ page: 1 }, SIGNAL)
   })
 
   it('쪽 번호가 결과 범위를 넘으면 마지막 쪽으로 보정한다', async () => {
@@ -135,7 +137,7 @@ describe('ExploreView 쿼리 동기화', () => {
       .mockResolvedValueOnce(pageOf([tour(25)], { page: 3, totalPages: 3, totalElements: 30 }))
     const { router, w } = await mountAt('/explore?page=9')
     expect(query(router)).toEqual({ page: '3' })
-    expect(getContents).toHaveBeenLastCalledWith({ page: 3 })
+    expect(getContents).toHaveBeenLastCalledWith({ page: 3 }, SIGNAL)
     expect(w.text()).toContain('장소 25')
   })
 
@@ -144,14 +146,14 @@ describe('ExploreView 쿼리 동기화', () => {
     const { router, w } = await mountAt('/explore?page=1001')
     expect(query(router)).toEqual({ page: '1000' })
     expect(getContents).toHaveBeenCalledTimes(1)
-    expect(getContents).toHaveBeenCalledWith({ page: 1000 })
+    expect(getContents).toHaveBeenCalledWith({ page: 1000 }, SIGNAL)
     expect(w.find('nav [aria-current="page"]').text()).toContain('1000')
   })
 
   it('목록에 없는 시/도 코드는 지운다', async () => {
     const { router } = await mountAt('/explore?sidoCode=99')
     expect(query(router)).toEqual({})
-    expect(getContents).toHaveBeenLastCalledWith({ page: 1 })
+    expect(getContents).toHaveBeenLastCalledWith({ page: 1 }, SIGNAL)
   })
 
   it('조건을 바꾸면 쿼리를 바꾸고 1쪽으로 돌린다. 뒤로 가면 이전 조건으로 돌아간다', async () => {
@@ -160,7 +162,7 @@ describe('ExploreView 쿼리 동기화', () => {
     await chip.trigger('click')
     await flushPromises()
     expect(query(router)).toEqual({ contentTypeId: '14' })
-    expect(getContents).toHaveBeenLastCalledWith({ contentTypeId: 14, page: 1 })
+    expect(getContents).toHaveBeenLastCalledWith({ contentTypeId: 14, page: 1 }, SIGNAL)
 
     await w.find('#explore-sort').setValue('likes')
     await flushPromises()
@@ -185,7 +187,7 @@ describe('ExploreView 쿼리 동기화', () => {
     router.back()
     await flushPromises()
     expect(query(router)).toEqual({ page: '2' })
-    expect(getContents).toHaveBeenLastCalledWith({ page: 2 })
+    expect(getContents).toHaveBeenLastCalledWith({ page: 2 }, SIGNAL)
   })
 
   it('지역을 고르면 쿼리에 넣는다', async () => {
@@ -197,11 +199,126 @@ describe('ExploreView 쿼리 동기화', () => {
     await selects()[1].setValue('11110')
     await flushPromises()
     expect(query(router)).toEqual({ sidoCode: '11', sigunguCode: '11110' })
-    expect(getContents).toHaveBeenLastCalledWith({ sidoCode: '11', sigunguCode: '11110', page: 1 })
+    expect(getContents).toHaveBeenLastCalledWith({ sidoCode: '11', sigunguCode: '11110', page: 1 }, SIGNAL)
+  })
+})
+
+describe('찾기를 누르지 않은 검색어', () => {
+  const field = (w) => w.find('input[type="search"]')
+  const typed = async (url) => {
+    const mounted = await mountAt(url)
+    await field(mounted.w).setValue('안누른말')
+    return mounted
+  }
+
+  it.each([
+    ['조건 초기화', (w) => w.findAll('.results__head button').find((b) => b.text() === '조건 초기화').trigger('click'), ''],
+    ['출처 탭', (w) => w.findAll('[role="tab"]').find((t) => t.text() === '현지인 노트').trigger('click'), '궁'],
+    ['유형 칩', (w) => w.findAll('[aria-label="유형"] button').find((b) => b.text() === '숙박').trigger('click'), '궁'],
+    ['정렬', (w) => w.find('#explore-sort').setValue('likes'), '궁'],
+  ])('%s: 칸을 적용된 검색어로 되돌린다', async (_name, act, expected) => {
+    const { w, router } = await typed('/explore?keyword=궁')
+    await act(w)
+    await flushPromises()
+    expect(query(router).keyword ?? '').toBe(expected)
+    expect(field(w).element.value).toBe(expected)
+  })
+
+  it('적용된 검색어가 없어도 초기화하면 칸을 비운다', async () => {
+    const { w } = await typed('/explore?contentTypeId=32')
+    await w.findAll('.results__head button').find((b) => b.text() === '조건 초기화').trigger('click')
+    await flushPromises()
+    expect(field(w).element.value).toBe('')
+  })
+
+  it('같은 폼의 지역을 고르면 쓰던 검색어도 함께 적용한다', async () => {
+    const { w, router } = await typed('/explore')
+    await w.findAll('.region-select__control')[0].setValue('11')
+    await flushPromises()
+    expect(query(router)).toEqual({ sidoCode: '11', keyword: '안누른말' })
+    expect(field(w).element.value).toBe('안누른말')
+  })
+
+  it('화면이 스스로 주소를 바로잡을 때는 쓰던 검색어를 건드리지 않는다', async () => {
+    let respond
+    vi.mocked(getSido).mockReturnValue(new Promise((r) => (respond = r)))
+    const { w, router } = await typed('/explore?sidoCode=99')
+    respond([{ sidoCode: '11', sidoName: '서울특별시' }])
+    await flushPromises()
+    expect(query(router)).toEqual({})
+    expect(field(w).element.value).toBe('안누른말')
+
+    // 바로잡은 뒤에 사용자가 옮기면 다시 맞춘다
+    await router.push('/explore?contentTypeId=32')
+    await flushPromises()
+    expect(field(w).element.value).toBe('')
+  })
+
+  it('뒤로·앞으로 가면 검색어가 같아도 칸을 되돌린다', async () => {
+    const { w, router } = await mountAt('/explore?keyword=궁')
+    await w.findAll('[aria-label="유형"] button').find((b) => b.text() === '숙박').trigger('click')
+    await flushPromises()
+    for (const step of [-1, 1]) {
+      await field(w).setValue('안누른말')
+      router.go(step)
+      await flushPromises()
+      expect(query(router).keyword).toBe('궁')
+      expect(field(w).element.value).toBe('궁')
+    }
+  })
+
+  it('바로잡는 중에 사용자가 다른 조건으로 옮기면 그 조건에 맞춘다', async () => {
+    let respond
+    vi.mocked(getSido).mockReturnValue(new Promise((r) => (respond = r)))
+    const { w, router } = await typed('/explore?sidoCode=99&keyword=궁')
+    let release
+    const stop = router.beforeEach((to) => (to.query.sidoCode || to.query.contentTypeId ? true : new Promise((r) => (release = r))))
+    respond([{ sidoCode: '11', sidoName: '서울특별시' }])
+    await flushPromises()
+    expect(release).toBeTypeOf('function')
+    await router.push('/explore?keyword=궁&contentTypeId=32')
+    release()
+    stop()
+    await flushPromises()
+    expect(field(w).element.value).toBe('궁')
+    await field(w).setValue('안누른말')
+    await router.push('/explore?keyword=궁') // 취소된 바로잡기와 같은 주소
+    await flushPromises()
+    expect(field(w).element.value).toBe('궁')
   })
 })
 
 describe('ExploreView 응답 처리', () => {
+  it('조건을 잇달아 바꾸면 앞 요청을 취소하고 오류로 보이지 않는다', async () => {
+    vi.mocked(getContents).mockImplementationOnce(
+      (_, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new ApiError(0, 'CANCELED', 'x')))
+        }),
+    )
+    const { w } = await mountAt('/explore')
+    await w.findAll('[aria-label="유형"] button').find((b) => b.text() === '관광지').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(getContents).mock.calls.map((c) => c[1].signal.aborted)).toEqual([true, false])
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(w.findAll('.content-card')).toHaveLength(2)
+  })
+
+  it('불러오는 동안 결과 구역의 직전 높이를 지키고, 결과가 없어도 빈 자리를 남기지 않는다', async () => {
+    const { w } = await mountAt('/explore')
+    const section = w.find('.results').element
+    Object.defineProperty(section, 'offsetHeight', { value: 1500, configurable: true })
+    const next = deferred()
+    vi.mocked(getContents).mockReturnValueOnce(next.promise)
+    await w.findAll('[aria-label="유형"] button').find((b) => b.text() === '여행코스').trigger('click')
+    await flushPromises()
+    expect(section.style.minHeight).toBe('1500px')
+    next.resolve(pageOf([], { totalPages: 0 }))
+    await flushPromises()
+    expect(section.style.minHeight).toBe('')
+    expect(w.text()).toContain('이 조건에 맞는 곳이 없어요.')
+  })
+
   it('늦게 온 응답은 무시하고 마지막 요청의 결과만 보인다', async () => {
     const first = deferred()
     const second = deferred()
@@ -234,7 +351,7 @@ describe('ExploreView 응답 처리', () => {
     await next.trigger('click')
     await flushPromises()
     expect(query(router)).toEqual({ page: '2' })
-    expect(getContents).toHaveBeenLastCalledWith({ page: 2 })
+    expect(getContents).toHaveBeenLastCalledWith({ page: 2 }, SIGNAL)
     expect(document.activeElement).toBe(w.find('#explore-results-title').element)
 
     const p3 = w.findAll('nav[aria-label="결과 쪽 이동"] button').find((b) => b.text() === '3쪽3')
@@ -296,7 +413,7 @@ describe('ExploreView 응답 처리', () => {
     await nav.findAll('button').find((b) => b.text() === '1000쪽1000').trigger('click')
     await flushPromises()
     expect(query(router)).toEqual({ page: '1000' })
-    expect(getContents).toHaveBeenLastCalledWith({ page: 1000 })
+    expect(getContents).toHaveBeenLastCalledWith({ page: 1000 }, SIGNAL)
     const next = w.findAll('nav[aria-label="결과 쪽 이동"] button').find((b) => b.text().startsWith('다음'))
     expect(next.attributes('disabled')).toBeDefined()
     expect(w.find('.results__limit').text()).toContain('1,000쪽까지만 볼 수 있어요')

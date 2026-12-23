@@ -14,6 +14,7 @@ import GuideCourse from '@/components/guides/GuideCourse.vue'
 import GuideStatusTag from '@/components/guides/GuideStatusTag.vue'
 import { formatFee, formatMeeting, isActive } from '@/components/guides/guideModel'
 import { useLoader } from '@/components/mypage/useLoader'
+import { useBackToList } from '@/components/contents/backToList'
 import PostGallery from '@/components/posts/PostGallery.vue'
 
 const ACTIONS = {
@@ -38,6 +39,7 @@ const props = defineProps({
 })
 
 const auth = useAuthStore()
+const goBack = useBackToList('/guides', ['/guides'])
 
 /** 보는 사람. 로그인 확인 전에는 null이고, 확인이 끝나면 회원 ID나 빈 문자열이다. */
 const viewer = computed(() => (auth.ready ? auth.user?.userId || '' : null))
@@ -46,9 +48,17 @@ const viewKey = computed(() => `${props.recruitId}/${viewer.value}`)
 // 응답이 어느 글을 누가 본 것인지 함께 보관한다. 다른 회원의 신청 상태를 잠깐이라도 보이지 않게 한다.
 const loader = useLoader(async () => {
   const key = viewKey.value
-  return { key, recruit: await getGuideRecruit(props.recruitId) }
+  const id = props.recruitId
+  return { key, id, recruit: await getGuideRecruit(id) }
 })
-const recruit = computed(() => (loader.data.value?.key === viewKey.value ? loader.data.value.recruit : null))
+/** 보는 사람의 신청 상태를 모르는지. 로그인한 뒤 다시 읽는 중이거나, 다시 읽지 못했을 때다. */
+const unsure = computed(() => loader.data.value?.key !== viewKey.value || !!loader.error.value)
+// 로그인·로그아웃한 뒤 다시 읽는 동안에도 쓰던 신청 글이 사라지지 않게 내용은 계속 보이되, 앞 회원의 신청과 권한은 뺀다.
+const recruit = computed(() => {
+  const { key, id, recruit: loaded } = loader.data.value || {}
+  if (id !== props.recruitId) return null
+  return key === viewKey.value ? loaded : { ...loaded, editable: false, myApplication: null }
+})
 const error = computed(() => loader.error.value)
 // 없는 글(404)과 형식이 틀린 주소(400)는 같은 안내를 보인다
 const notFound = computed(() => !!error.value && (error.value.status === 404 || error.value.code === 'INVALID_REQUEST'))
@@ -68,8 +78,27 @@ const action = computed(() => ACTIONS[actionName.value])
 const confirmOpen = ref(false)
 const acting = ref(false)
 const actionError = ref(null)
+/** 신청을 승인·거절하다가 로그인이 풀린 이유. 신청자 목록이 사라지므로 여기서 보관한다 */
+const sideError = ref(null)
 const notice = ref('')
 const title = ref(null)
+
+// 로그아웃하거나 다른 투어로 옮기면 앞 회원·앞 투어의 알림과 확인 창을 치운다.
+// 세션이 끝나며 실패한 요청의 오류는 토큰을 비운 뒤에 오므로, 바로(sync) 비워야 그 이유가 지워지지 않는다.
+watch(
+  viewKey,
+  () => {
+    notice.value = ''
+    actionError.value = null
+    sideError.value = null
+    confirmOpen.value = false
+  },
+  { flush: 'sync' },
+)
+
+function showSignedOut(e, recruitId) {
+  if (recruitId === props.recruitId) sideError.value = e
+}
 
 function ask(name) {
   actionName.value = name
@@ -82,15 +111,18 @@ async function runAction() {
   if (acting.value) return
   acting.value = true
   const key = viewKey.value
+  const id = props.recruitId
   try {
-    const changed = await action.value.request(props.recruitId)
+    const changed = await action.value.request(id)
     if (key !== viewKey.value) return
-    loader.data.value = { key, recruit: changed }
+    loader.data.value = { key, id, recruit: changed }
     notice.value = action.value.done
     confirmOpen.value = false
     await nextTick()
     title.value?.focus()
   } catch (e) {
+    if (id !== props.recruitId) return
+    if (key !== viewKey.value && e?.status !== 401) return // 앞 회원의 오류다. 401은 로그인이 풀린 이유라 남긴다
     actionError.value = e
     confirmOpen.value = false
     if (e?.status === 409) loader.load()
@@ -120,6 +152,7 @@ watch(
     <template v-else-if="error && !recruit">
       <h1 class="sr-only">동네 투어</h1>
       <ErrorNotice :error="error" retry :retrying="loader.loading.value" @retry="loader.load" />
+      <BaseButton class="guide__back" variant="secondary" @click="goBack">투어 목록으로</BaseButton>
     </template>
 
     <template v-else-if="!recruit">
@@ -128,6 +161,7 @@ watch(
     </template>
 
     <template v-else>
+      <ErrorNotice v-if="error" class="guide__stale" :error="error" retry :retrying="loader.loading.value" @retry="loader.load" />
       <p v-if="recruit.hidden" class="guide__hidden">숨김 처리된 투어예요. 연 사람만 볼 수 있어요.</p>
       <header class="guide__head">
         <div class="guide__head-text">
@@ -181,13 +215,20 @@ watch(
         </div>
 
         <aside class="guide__side" :aria-label="recruit.editable ? '신청자 관리' : '참여 신청과 문의'">
-          <GuideApplicants v-if="recruit.editable" :key="viewKey" :recruit="recruit" @change="loader.load" />
-          <GuideApplyPanel v-else :key="viewKey" :recruit="recruit" @change="loader.load" />
+          <ErrorNotice v-if="sideError" class="guide__side-error" :error="sideError" />
+          <GuideApplicants
+            v-if="recruit.editable"
+            :key="viewKey"
+            :recruit="recruit"
+            :report-signed-out="showSignedOut"
+            @change="loader.load"
+          />
+          <GuideApplyPanel v-else :key="recruitId" :recruit="recruit" :unsure="unsure" :failed="!!error" @change="loader.load" />
         </aside>
 
         <GuideCourse v-if="recruit.course" class="guide__course" :course="recruit.course" />
       </div>
-      <BaseButton class="guide__back" variant="secondary" to="/guides">투어 목록으로</BaseButton>
+      <BaseButton class="guide__back" variant="secondary" @click="goBack">투어 목록으로</BaseButton>
 
       <ConfirmDialog
         v-model:open="confirmOpen"
@@ -212,6 +253,11 @@ watch(
 .guide__missing {
   margin: 10px 0 20px;
   color: var(--c-muted);
+}
+
+.guide__stale,
+.guide__side-error {
+  margin-bottom: 20px;
 }
 
 .guide__hidden {

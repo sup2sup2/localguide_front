@@ -27,6 +27,7 @@ const { getAdminUsers } = await import('@/api/admin')
 const { logout: apiLogout } = await import('@/api/auth')
 const { getAccessToken, setAccessToken } = await import('@/api/token')
 const { useAuthStore } = await import('@/stores/auth')
+const { MY_COURSES_PATH } = await import('@/components/courses/courseModel')
 const { default: MyPageView } = await import('./MyPageView.vue')
 
 const Blank = { template: '<div />' }
@@ -49,8 +50,9 @@ async function mountView() {
       { path: '/courses/:courseId', component: Blank },
       { path: '/posts/new', component: Blank },
       { path: '/posts/:postId', component: Blank },
-      ...['/guides/new', '/guides/:recruitId', '/me/payments', '/me/settlements'].map((path) => ({ path, component: Blank })),
+      ...['/guides', '/guides/new', '/guides/:recruitId', '/me/payments', '/me/settlements'].map((path) => ({ path, component: Blank })),
       { path: '/admin', component: Blank },
+      { path: '/login', component: Blank },
     ],
   })
   await router.push('/me')
@@ -108,8 +110,9 @@ describe('MyPageView', () => {
     expect(course.attributes('href')).toBe('/courses/5')
     expect(course.text()).toContain('부암동 아침 산책')
     expect(course.find('.course__route').text()).toBe('부암동 주민센터에서 → 능금나무길 빵집까지')
-    expect(course.text()).toContain('경유지 2곳')
-    expect(course.text()).toContain('35분')
+    expect(course.find('.course__meta').text()).toBe('경유지 2곳, 약 35분, 2026.12.20에 만듦')
+    // 코스를 지우거나 만들기를 그만두면 이 구역으로 온다
+    expect(w.find(MY_COURSES_PATH.replace('/me', '')).find('h2').text()).toBe('내 마실 코스')
 
     const post = w.find('.post')
     expect(post.text()).toContain('북촌 골목 노트')
@@ -163,8 +166,15 @@ describe('MyPageView', () => {
     vi.mocked(getMyCourses).mockResolvedValue([])
     await coursesSection.find('.error-notice button').trigger('click')
     await flushPromises()
-    expect(w.text()).toContain('아직 만든 산책 코스가 없어요')
+    expect(w.text()).toContain('아직 만든 마실 코스가 없어요')
     expect(w.find('a[href="/courses/new"]').exists()).toBe(true)
+  })
+
+  it('코스를 불러오지 못해도 새로 만들 수 있다', async () => {
+    vi.mocked(getMyCourses).mockRejectedValue(new ApiError(0, 'NETWORK_ERROR', 'x'))
+    const { w } = await mountView()
+    expect(w.find('#courses [role="alert"]').exists()).toBe(true)
+    expect(w.find('#courses a[href="/courses/new"]').text()).toBe('코스 만들기')
   })
 
   it('인증하지 않았으면 인증하러 가기 버튼을 보인다', async () => {
@@ -203,6 +213,30 @@ describe('MyPageView', () => {
     expect(router.currentRoute.value.fullPath).toBe('/')
   })
 
+  it('로그인이 풀리면 내용 대신 로그인 안내를 보이고, 다시 로그인되면 새로 읽는다', async () => {
+    const { w, auth } = await mountView()
+    setAccessToken(null) // 세션 만료
+    await flushPromises()
+    expect(w.text()).not.toContain('부암동 아침 산책')
+    expect(w.text()).not.toContain('닉네임 없음')
+    const notice = w.find('[role="alert"]')
+    expect(notice.text()).toContain('로그아웃돼 마이페이지를 볼 수 없어요.')
+    expect(notice.find('a').attributes('href')).toBe('/login?redirect=/me')
+
+    auth.user = { userId: '7', nickname: '마실', provider: 'GOOGLE' }
+    await flushPromises()
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(w.text()).toContain('부암동 아침 산책')
+    expect(getMyCourses).toHaveBeenCalledTimes(2)
+  })
+
+  it('직접 로그아웃하면(머리글의 로그아웃 포함) 홈으로 가는 동안 로그인 안내를 보이지 않는다', async () => {
+    const { w, auth } = await mountView()
+    auth.logout()
+    await flushPromises()
+    expect(w.text()).not.toContain('마이페이지를 볼 수 없어요')
+  })
+
   it('관리자일 때만 관리자 화면 링크를 보인다', async () => {
     vi.mocked(getAdminUsers).mockResolvedValue({ content: [], totalElements: 0, totalPages: 0 })
     const { w } = await mountView()
@@ -217,6 +251,41 @@ describe('MyPageView', () => {
     const { w } = await mountView()
     expect(w.find('a[href="/admin"]').exists()).toBe(false)
     expect(w.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('신청한 투어가 없으면 투어 목록으로 잇는다', async () => {
+    const { w } = await mountView()
+    expect(w.find('section[aria-labelledby="applications-title"] a[href="/guides"]').exists()).toBe(true)
+  })
+
+  it('10건을 넘는 목록은 접어 두고, 펼치면 새 첫 줄로 포커스를 옮긴다. 돌아오면 펼쳐져 있다', async () => {
+    const posts = (n) => Array.from({ length: n }, (_, i) => ({ postId: `${i + 1}`, title: `글 ${i + 1}`, createdAt: '2026-12-19T09:00:00' }))
+    const rows = (w) => w.findAll('section[aria-labelledby="posts-title"] li')
+    const more = (w) => w.find('button[aria-label^="내가 쓴 글"]')
+    const history = window.history.state
+    vi.mocked(getMyPosts).mockResolvedValue(posts(10))
+    let { w } = await mountView()
+    expect(rows(w)).toHaveLength(10)
+    expect(more(w).exists()).toBe(false)
+    w.unmount()
+
+    vi.mocked(getMyPosts).mockResolvedValue(posts(12))
+    ;({ w } = await mountView())
+    expect(rows(w)).toHaveLength(10)
+    expect(more(w).text()).toBe('2개 더 보기')
+    await more(w).trigger('click')
+    await flushPromises()
+    expect(rows(w)).toHaveLength(12)
+    expect(more(w).exists()).toBe(false)
+    expect(document.activeElement.textContent).toBe('글 11')
+    w.unmount()
+
+    ;({ w } = await mountView()) // 같은 방문 기록으로 돌아왔다
+    expect(rows(w)).toHaveLength(12)
+    w.unmount()
+    window.history.replaceState(history, '') // 새로 들어왔다
+    ;({ w } = await mountView())
+    expect(rows(w)).toHaveLength(10)
   })
 
   it('회원 탈퇴 링크가 있다', async () => {

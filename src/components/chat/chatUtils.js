@@ -1,7 +1,7 @@
 // 채팅 화면에서 함께 쓰는 순수 함수
 import { CHAT_FILE_EXTENSIONS, MAX_FILE_BYTES } from '@/api/files'
 import { messageOf } from '@/api/errors'
-import { formatDate, formatTime, parseLocalDateTime } from '@/utils/format'
+import { formatDate, formatTime, parseLocalDateTime, seoulNow } from '@/utils/format'
 
 export const MAX_MESSAGE_LENGTH = 1000
 export const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp']
@@ -60,6 +60,11 @@ export function roomName(room) {
   return room.title || '그룹 대화'
 }
 
+/** 1:1 방이 어느 모집의 대화인지. 같은 가이드에게 여러 모집을 문의하면 이름만으로 구분할 수 없다. 없으면 '' */
+export function roomRecruitTitle(room) {
+  return (room?.roomType === 'DIRECT' && room.recruitTitle) || ''
+}
+
 /** 이름 첫 글자(아바타) */
 export function initialOf(name) {
   return (name || '').trim().slice(0, 1) || '?'
@@ -74,7 +79,7 @@ function sameDay(a, b) {
  * @param {string|null|undefined} value
  * @param {Date} [now]
  */
-export function formatRoomTime(value, now = new Date()) {
+export function formatRoomTime(value, now = seoulNow()) {
   const d = parseLocalDateTime(value)
   if (!d) return ''
   if (sameDay(d, now)) return formatTime(d)
@@ -138,6 +143,16 @@ export function validateChatFile(file) {
   if (file.size > MAX_FILE_BYTES) return messageOf('PAYLOAD_TOO_LARGE')
   if (!CHAT_FILE_EXTENSIONS.includes(fileExtension(file.name))) return messageOf('UNSUPPORTED_FILE_TYPE')
   return ''
+}
+
+/** text가 original이거나 그것을 고친 글인지. 앞뒤로 그대로인 부분이 원래 글의 절반 이상이면 고친 글로 본다. */
+export function isEditOf(text, original) {
+  const max = Math.min(text.length, original.length)
+  let head = 0
+  while (head < max && text[head] === original[head]) head += 1
+  let tail = 0
+  while (tail < max - head && text.at(-1 - tail) === original.at(-1 - tail)) tail += 1
+  return head + tail > 0 && (head + tail) * 2 >= original.length
 }
 
 /** 파일 선택 창의 accept 값 */

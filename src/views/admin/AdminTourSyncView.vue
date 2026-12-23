@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { getTourSyncLogs } from '@/api/admin'
 import { useAdminStore } from '@/stores/admin'
-import { toLocalIsoString } from '@/utils/format'
+import { seoulNow, toLocalIsoString } from '@/utils/format'
 import AdminListState from '@/components/admin/AdminListState.vue'
 import AdminNotice from '@/components/admin/AdminNotice.vue'
 import {
@@ -26,7 +26,7 @@ const list = usePagedQuery({
   // 받은 시각을 응답에 붙여 둔다. 이전 쪽의 보관된 목록이 다시 보일 때도 그 목록의 시각이 나온다
   fetch: async (state) => {
     const page = await getTourSyncLogs(state)
-    return { ...page, loadedAt: toLocalIsoString(new Date()).slice(11) } // HH:mm:ss
+    return { ...page, loadedAt: toLocalIsoString(seoulNow()).slice(11) } // HH:mm:ss. 표의 시각과 같은 한국 시각
   },
 })
 const { items, result } = list
@@ -97,6 +97,7 @@ watch(
 
     <AdminListState class="section__list" :list="list" empty-message="동기화 이력이 없어요." @paged="heading?.focus()">
       <!-- 좁은 화면에서는 표만 가로로 넘긴다. 키보드로도 넘길 수 있게 포커스를 받는다 -->
+      <p class="scroll-hint">표를 옆으로 밀면 나머지 항목이 보여요.</p>
       <div class="scroll" role="region" aria-label="동기화 이력 표" tabindex="0">
         <table class="logs">
           <thead>
@@ -169,11 +170,36 @@ watch(
 }
 
 .section__list {
+  container-type: inline-size;
   margin-top: 16px;
+}
+
+/* 표가 넘칠 때만 보인다 */
+.scroll-hint {
+  display: none;
+  margin-bottom: 6px;
+  font-size: var(--fs-sub);
+  color: var(--c-muted);
 }
 
 .scroll {
   overflow-x: auto;
+}
+
+/* 760px은 아래 .logs의 가장 좁은 폭 */
+@container (max-width: 759px) {
+  .scroll-hint {
+    display: block;
+  }
+
+  /* 더 볼 것이 남은 쪽의 가장자리에만 그림자를 보인다 */
+  .scroll {
+    background:
+      linear-gradient(to right, var(--c-white) 30%, transparent) left / 36px 100% no-repeat local,
+      linear-gradient(to left, var(--c-white) 30%, transparent) right / 36px 100% no-repeat local,
+      linear-gradient(to right, rgb(34 48 43 / 0.22), transparent) left / 14px 100% no-repeat scroll,
+      linear-gradient(to left, rgb(34 48 43 / 0.22), transparent) right / 14px 100% no-repeat scroll;
+  }
 }
 
 .logs {
@@ -206,9 +232,21 @@ watch(
 
 .status {
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .status--failed {
   color: var(--c-error);
+}
+
+/* 버튼이 제목 아래로 내려오는 폭에서는 다른 글과 같이 왼쪽에 맞춘다 */
+@media (max-width: 640px) {
+  .section__refreshed {
+    text-align: left;
+  }
+
+  .section__head {
+    margin-bottom: 10px;
+  }
 }
 </style>

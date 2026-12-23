@@ -2,7 +2,9 @@
 // 신청한 사람이 보는 참가비 상태와 결제 버튼. 금액은 서버가 정하고, 여기서는 결제창을 여는 데까지만 한다.
 // 결제창에서 인증이 끝나면 토스가 결과 화면(PaymentResultView)으로 보내고, 거기서 승인을 요청한다.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { createPaymentOrder } from '@/api/payments'
+import { useAuthStore } from '@/stores/auth'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import { feeStatus, formatWon } from './paymentModel'
@@ -11,11 +13,14 @@ import { closePaymentWindow, openPaymentWindow } from './tossWindow'
 const props = defineProps({
   /** GuideRecruit. myApplication이 있어야 한다 */
   recruit: { type: Object, required: true },
+  /** 보내다가 로그인이 풀린 이유를 알린다. 로그인이 풀리면 이 구역이 사라지고, 사라진 뒤의 emit은 버려지므로 함수로 받는다 */
+  reportSignedOut: { type: Function, required: true },
 })
 
 /** 상태가 바뀌었을 수 있어 투어를 다시 읽어야 할 때 */
 const emit = defineEmits(['change'])
 
+const auth = useAuthStore()
 const status = computed(() => feeStatus(props.recruit, props.recruit.myApplication))
 const amount = computed(() => formatWon(props.recruit.feeAmount))
 const text = computed(
@@ -37,6 +42,7 @@ let left = false
 
 async function pay() {
   if (busy.value) return
+  left = false // 나가려다 다음 화면을 받지 못해 남았을 수 있다
   busy.value = true
   error.value = null
   notice.value = ''
@@ -47,6 +53,7 @@ async function pay() {
     if (!finished) notice.value = '결제를 취소했어요. 결제된 금액은 없어요.'
   } catch (e) {
     error.value = e
+    if (e?.status === 401 && !auth.isLoggedIn && !auth.signedOutHere) props.reportSignedOut(e)
     // 이미 결제했거나, 그사이 신청이나 투어가 취소됐으면 지금 상태를 다시 보여 준다
     if (e?.status === 409 || e?.status === 404) emit('change')
   } finally {
@@ -61,11 +68,17 @@ function onPageShow(event) {
   emit('change')
 }
 
+/** 결제창을 띄운 채 뒤로 가면 다른 화면 위에 남는다. 열리는 중이던 창도 열지 않게 한다 */
+function leave() {
+  left = true
+  closePaymentWindow()
+}
+
+onBeforeRouteLeave(leave) // 다음 화면을 받는 동안에도 열리지 않게 한다
 onMounted(() => window.addEventListener('pageshow', onPageShow))
 onBeforeUnmount(() => {
   window.removeEventListener('pageshow', onPageShow)
-  left = true
-  closePaymentWindow() // 결제창을 띄운 채 뒤로 가면 다른 화면 위에 남는다
+  leave()
 })
 </script>
 

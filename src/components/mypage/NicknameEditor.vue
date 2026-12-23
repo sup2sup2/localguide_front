@@ -91,6 +91,13 @@ function cancel() {
   closeEdit()
 }
 
+/** 한글을 조합하는 중의 Esc는 조합만 끝내므로 편집을 닫지 않는다 */
+function onEsc(e) {
+  if (e.isComposing || e.keyCode === 229) return
+  e.preventDefault()
+  cancel()
+}
+
 async function runCheck(v, seq) {
   const problem = nicknameProblem(v)
   if (problem) {
@@ -114,7 +121,9 @@ async function runCheck(v, seq) {
   }
 }
 
-function onInput() {
+// v-model은 한글을 조합하는 동안 값을 늦게 받으므로 직접 읽는다. 늦으면 앞 글자까지만 확인을 요청한다.
+function onInput(e) {
+  draft.value = e.target.value
   stopChecking()
   fieldError.value = ''
   checkState.value = 'idle'
@@ -189,7 +198,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       <input
         :id="inputId"
         ref="inputEl"
-        v-model="draft"
+        :value="draft"
         class="input nick__input"
         type="text"
         autocomplete="off"
@@ -198,7 +207,7 @@ onBeforeUnmount(() => clearTimeout(timer))
         :aria-invalid="invalid ? 'true' : undefined"
         :readonly="saving"
         @input="onInput"
-        @keydown.esc.prevent="cancel"
+        @keydown.esc="onEsc"
       />
       <p :id="ruleId" class="nick__rule">{{ NICKNAME_RULE }}</p>
       <p :id="statusId" :class="['nick__status', `is-${checkState}`]" role="status">{{ statusText }}</p>

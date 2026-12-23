@@ -7,8 +7,35 @@ const ORIGINAL = 'https://tong.visitkorea.or.kr/cms/resource/80/4276080_image1_1
 
 // jsdom은 사진을 받지 않으므로 원본을 미리 받는 Image를 대역으로 바꾼다.
 let requested = []
+/** 사진 틀의 크기. jsdom은 배치를 하지 않으므로 직접 정한다 */
+let frame = { width: 0, height: 0 }
+let resized = []
+const resize = (width, height = width / 1.5) => {
+  frame = { width, height }
+  resized.forEach((notify) => notify())
+}
 beforeEach(() => {
   requested = []
+  resized = []
+  frame = { width: 1200, height: 800 }
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => frame.width)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => frame.height)
+  vi.stubGlobal('devicePixelRatio', 1)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(notify) {
+        this.notify = notify
+      }
+      observe() {
+        resized.push(this.notify)
+        this.notify() // 브라우저도 지켜보기 시작하면 한 번 알린다
+      }
+      disconnect() {
+        resized = resized.filter((n) => n !== this.notify)
+      }
+    },
+  )
   vi.stubGlobal(
     'Image',
     class {
@@ -18,7 +45,10 @@ beforeEach(() => {
     },
   )
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 const shown = (w) => w.find('.photo__img').attributes('src')
 
@@ -47,6 +77,49 @@ describe('SpotPhoto', () => {
     await w.find('.photo__img').trigger('error')
     expect(shown(w)).toBe(SMALL)
     await loaded(w, 940, 627)
+    expect(requested).toHaveLength(1)
+  })
+
+  it.each([
+    ['폭 390, 배율 3(2까지만 센다)', 390, 3, 0],
+    ['폭 648, 배율 1', 648, 1, 0],
+    ['폭 648, 배율 2', 648, 2, 1],
+    ['폭 1000, 배율 1', 1000, 1, 1],
+  ])('줄인 사진으로 모자랄 때만 원본을 받는다: %s', async (_name, width, scale, times) => {
+    vi.stubGlobal('devicePixelRatio', scale)
+    frame = { width, height: width / 1.5 }
+    const w = mount(SpotPhoto, { props: { src: SMALL } })
+    await loaded(w, 940, 627)
+    expect(requested).toHaveLength(times)
+  })
+
+  it('세로 사진은 틀이 아니라 실제로 보이는 폭으로 잰다', async () => {
+    vi.stubGlobal('devicePixelRatio', 2)
+    frame = { width: 560, height: 560 }
+    const w = mount(SpotPhoto, { props: { src: SMALL } })
+    await loaded(w, 627, 940) // 560 높이에 맞춰 폭 374px로 보인다
+    expect(requested).toHaveLength(1)
+    const wide = mount(SpotPhoto, { props: { src: SMALL } })
+    await loaded(wide, 800, 1200)
+    expect(requested).toHaveLength(1)
+  })
+
+  it('화면이 넓어져 모자라면 그때 한 번 받고, 다시 좁아져도 큰 사진을 그대로 둔다', async () => {
+    vi.stubGlobal('devicePixelRatio', 2)
+    frame = { width: 368, height: 245 }
+    const w = mount(SpotPhoto, { props: { src: SMALL } })
+    await loaded(w, 940, 627)
+    resize(400)
+    expect(requested).toHaveLength(0)
+    resize(836)
+    resize(900)
+    expect(requested).toHaveLength(1)
+    Object.assign(requested[0], { naturalWidth: 1620 }).onload()
+    await w.vm.$nextTick()
+    await loaded(w, 1620, 1080)
+    resize(368)
+    await w.vm.$nextTick()
+    expect(shown(w)).toBe(ORIGINAL)
     expect(requested).toHaveLength(1)
   })
 

@@ -1,7 +1,7 @@
 <script setup>
 // 좋아요. 서버가 부를 때마다 누르기와 취소를 바꾸므로, 응답이 올 때까지 다시 보내지 않고 응답 값으로 맞춘다.
 // 로그인하지 않았으면 로그인 화면으로 가는 링크가 된다.
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { togglePostLike } from '@/api/localPosts'
 import { useAuthStore } from '@/stores/auth'
@@ -20,6 +20,15 @@ const route = useRoute()
 const busy = ref(false)
 const error = ref(null)
 
+// 로그아웃하면 앞 회원의 오류를 지운다. 세션이 끝나며 실패한 이유는 토큰을 비운 뒤에 오므로 바로(sync) 지워야 남는다
+watch(
+  () => auth.user?.userId,
+  () => {
+    error.value = null
+  },
+  { flush: 'sync' },
+)
+
 const attrs = computed(() =>
   auth.isLoggedIn
     ? { type: 'button', 'aria-pressed': String(props.liked), 'aria-busy': busy.value ? 'true' : undefined, onClick: toggle }
@@ -30,10 +39,12 @@ async function toggle() {
   if (busy.value) return
   busy.value = true
   error.value = null
+  const userId = auth.user?.userId
   try {
     const { liked, likeCount } = await togglePostLike(props.postId)
     emit('change', { liked, likeCount })
   } catch (e) {
+    if (auth.user?.userId !== userId && e?.status !== 401) return // 앞 회원의 오류다. 401은 로그인이 풀린 이유라 남긴다
     error.value = e
   } finally {
     busy.value = false

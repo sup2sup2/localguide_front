@@ -32,9 +32,12 @@ watch(
   { immediate: true },
 )
 
-// 변경 작업과 동기화는 다른 관리 화면을 보는 동안에도 끝날 수 있다
-watch([() => admin.taskDone, () => admin.syncRunning], () => {
-  if (!admin.syncRunning && admin.isAdmin) summary.value?.load()
+// 변경 작업과 동기화는 다른 관리 화면을 보는 동안에도 끝날 수 있다.
+// 동기화하는 동안 다른 작업이 끝나면 숫자만 다시 읽고, 동기화 상태는 끝났을 때 읽는다.
+watch([() => admin.taskDone, () => admin.syncRunning], ([done, running], [doneBefore]) => {
+  if (!admin.isAdmin) return
+  if (!running) summary.value?.load()
+  else if (done !== doneBefore) summary.value?.load({ sync: false })
 })
 </script>
 

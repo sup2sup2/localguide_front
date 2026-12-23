@@ -175,6 +175,41 @@ describe('NicknameEditor', () => {
     expect(w.find('.nick__status').text()).toBe('쓸 수 있는 닉네임이에요.')
   })
 
+  describe('한글을 조합하는 중', () => {
+    /** 조합 중에는 브라우저가 compositionstart 뒤에 input만 보낸다 */
+    async function compose(input, values) {
+      await input.trigger('compositionstart')
+      for (const v of values) {
+        input.element.value = v
+        await input.trigger('input')
+      }
+    }
+
+    it('입력칸에 보이는 글자로, 멈춘 뒤 한 번만 확인한다', async () => {
+      vi.mocked(checkNickname).mockResolvedValue({ available: true })
+      const { w } = await mountEditor()
+      const input = await openEditor(w)
+      await compose(input, ['산ㅊ', '산채', '산책', '산책ㄹ', '산책러'])
+      await sleep(DEBOUNCE + 15)
+      await flushPromises()
+      expect(vi.mocked(checkNickname).mock.calls).toEqual([['산책러']])
+      expect(input.element.value).toBe('산책러')
+    })
+
+    it.each([{ isComposing: true }, { keyCode: 229 }])('Esc(%j)로 편집을 닫지 않고, 조합이 끝난 뒤의 Esc는 닫는다', async (init) => {
+      const { w } = await mountEditor()
+      const input = await openEditor(w)
+      const esc = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, ...init })
+      input.element.dispatchEvent(esc)
+      await flushPromises()
+      expect(esc.defaultPrevented).toBe(false)
+      expect(w.find('input').exists()).toBe(true)
+      await input.trigger('keydown', { key: 'Escape' })
+      await flushPromises()
+      expect(w.find('input').exists()).toBe(false)
+    })
+  })
+
   it('빠르게 여러 번 입력하면 마지막 값만 확인한다', async () => {
     vi.mocked(checkNickname).mockResolvedValue({ nickname: '산책러', available: true })
     const { w } = await mountEditor()

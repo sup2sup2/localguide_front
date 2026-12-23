@@ -38,3 +38,8 @@ export const SOURCE_TAG = {
   LOCAL: '현지인',
   TOUR: '관광공사',
 }
+
+/** 노트 사진의 주소(파일 다운로드 API 경로)인지. 공개 글의 사진은 로그인 없이 받는다 */
+export function isNotePhotoUrl(url) {
+  return typeof url === 'string' && /^\/api\/v1\/files\/\d+\/download$/.test(url)
+}

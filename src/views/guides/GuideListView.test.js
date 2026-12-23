@@ -106,6 +106,22 @@ describe('동네 투어 목록', () => {
     expect(w.text()).toContain('아직 열린 투어가 없어요.')
   })
 
+  it('불러오는 동안 결과 구역의 직전 높이를 지키고, 결과가 없어도 빈 자리를 남기지 않는다', async () => {
+    const { w } = await mountAt('/guides')
+    const section = w.find('.guides__results').element
+    Object.defineProperty(section, 'offsetHeight', { value: 1500, configurable: true })
+    let respond
+    vi.mocked(getGuideRecruits).mockReturnValueOnce(new Promise((r) => (respond = r)))
+    await button(w, '모집 중').trigger('click')
+    await flushPromises()
+    expect(section.style.minHeight).toBe('1500px')
+    expect(section.getAttribute('aria-busy')).toBe('true')
+    respond(page([]))
+    await flushPromises()
+    expect(section.style.minHeight).toBe('')
+    expect(w.text()).toContain('이 조건에 맞는 투어가 없어요.')
+  })
+
   it('쪽을 옮기면 결과가 그려진 뒤 처음으로 스크롤한다', async () => {
     vi.mocked(getGuideRecruits).mockResolvedValue(page([ITEM], { totalElements: 30, totalPages: 3 }))
     const { w } = await mountAt('/guides')
@@ -122,6 +138,15 @@ describe('동네 투어 목록', () => {
     await flushPromises()
     expect(calls).toEqual([1])
     expect(document.activeElement).toBe(w.find('#guides-count').element)
+  })
+
+  it('조건을 바꾸면 앞 요청을 취소한다', async () => {
+    vi.mocked(getGuideRecruits).mockReturnValueOnce(new Promise(() => {}))
+    const { w } = await mountAt('/guides')
+    await button(w, '모집 중').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(getGuideRecruits).mock.calls.map((c) => c[1].signal.aborted)).toEqual([true, false])
+    expect(w.findAll('.guide-card')).toHaveLength(1)
   })
 
   it('불러오지 못하면 다시 시도할 수 있다', async () => {

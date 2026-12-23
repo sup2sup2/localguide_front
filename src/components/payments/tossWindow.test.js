@@ -83,3 +83,69 @@ describe('openPaymentWindow', () => {
     expect(await opened).toBe(false)
   })
 })
+
+describe('여는 중에 닫기', () => {
+  /** SDK 스크립트의 응답을 늦춘다 */
+  function slowSdk() {
+    let script
+    vi.spyOn(document.head, 'append').mockImplementation((s) => (script = s))
+    return () => {
+      window.TossPayments = create
+      script.onload()
+    }
+  }
+
+  it('SDK를 받는 동안 닫으면 받은 뒤에도 열지 않고, 다음 결제는 연다', async () => {
+    const arrive = slowSdk()
+    const { openPaymentWindow, closePaymentWindow } = await load()
+    const opened = openPaymentWindow(ORDER, '3')
+    closePaymentWindow()
+    arrive()
+    expect(await opened).toBe(false)
+    expect(create).not.toHaveBeenCalled()
+    expect(await openPaymentWindow(ORDER, '3')).toBe(true)
+    expect(requestPayment).toHaveBeenCalledTimes(1)
+  })
+
+  it('SDK를 받는 동안 다른 투어로 옮겨 결제하면 그 투어의 창만 연다', async () => {
+    const arrive = slowSdk()
+    const { openPaymentWindow, closePaymentWindow } = await load()
+    const first = openPaymentWindow(ORDER, '3')
+    closePaymentWindow()
+    const second = openPaymentWindow({ ...ORDER, orderId: 'masil-2' }, '4')
+    arrive()
+    expect(await first).toBe(false)
+    expect(await second).toBe(true)
+    expect(requestPayment.mock.calls.map(([r]) => r.orderId)).toEqual(['masil-2'])
+  })
+
+  it('앞 투어의 창이 늦게 끝나도 새로 연 창을 닫을 수 있다', async () => {
+    window.TossPayments = create
+    const { openPaymentWindow, closePaymentWindow } = await load()
+    const aborts = []
+    requestPayment.mockImplementation(() => new Promise((_, reject) => aborts.push(reject)))
+    const canceled = () => Object.assign(new Error('x'), { code: 'PAYMENT_REQUEST_ABORTED' })
+    const first = openPaymentWindow(ORDER, '3')
+    await Promise.resolve()
+    closePaymentWindow()
+    const second = openPaymentWindow(ORDER, '4')
+    await Promise.resolve()
+    aborts[0](canceled())
+    expect(await first).toBe(false)
+    destroy.mockClear()
+    closePaymentWindow()
+    expect(destroy).toHaveBeenCalledTimes(1)
+    aborts[1](canceled())
+    expect(await second).toBe(false)
+  })
+
+  it('실패하거나 구매자가 닫은 뒤에 다시 결제할 수 있다', async () => {
+    window.TossPayments = create
+    const { openPaymentWindow } = await load()
+    requestPayment.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'USER_CANCEL' }))
+    expect(await openPaymentWindow(ORDER, '3')).toBe(false)
+    requestPayment.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'INVALID_CLIENT_KEY' }))
+    await expect(openPaymentWindow(ORDER, '3')).rejects.toMatchObject({ code: 'PAYMENT_WINDOW_FAILED' })
+    expect(await openPaymentWindow(ORDER, '3')).toBe(true)
+  })
+})

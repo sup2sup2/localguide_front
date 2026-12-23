@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Client } from '@stomp/stompjs'
 import { createChatSocket } from './stomp'
 
 // @stomp/stompjs Client 흉내. 테스트가 연결·끊김·ERROR를 직접 일으킨다.
@@ -11,6 +12,7 @@ class FakeClient {
     this.subs = []
     this.published = []
     this.deactivated = 0
+    this.forced = false
     this.ready = null
     instances.push(this)
   }
@@ -22,7 +24,8 @@ class FakeClient {
     })()
   }
 
-  deactivate() {
+  deactivate({ force = false } = {}) {
+    this.forced = force
     this.active = false
     this.connected = false
     this.deactivated += 1
@@ -103,7 +106,7 @@ afterEach(() => {
 })
 
 describe('chatSocket 연결', () => {
-  it('CONNECT 헤더에 최신 토큰을 넣고, 자동 재연결과 heart-beat를 끈다', async () => {
+  it('CONNECT 헤더에 최신 토큰을 넣고, 자동 재연결은 끄고 heart-beat를 양방향 10초로 켠다', async () => {
     setup()
     expect(socket.state.value).toBe('offline')
     socket.start()
@@ -114,8 +117,11 @@ describe('chatSocket 연결', () => {
     expect(c.brokerURL).toBe('ws://test/ws-stomp')
     expect(c.connectHeaders).toEqual({ Authorization: 'Bearer tok-1' })
     expect(c.reconnectDelay).toBe(0)
-    expect(c.heartbeatIncoming).toBe(0)
-    expect(c.heartbeatOutgoing).toBe(0)
+    expect(c.heartbeatIncoming).toBe(10000)
+    expect(c.heartbeatOutgoing).toBe(10000)
+    // 뒤에 있는 탭의 타이머가 느려져도 서버가 끊지 않게 하고, 죽은 연결은 닫힘 응답을 기다리지 않는다
+    expect(c.heartbeatStrategy).toBe('worker')
+    expect(c.discardWebsocketOnCommFailure).toBe(true)
 
     c.open()
     expect(socket.state.value).toBe('connected')
@@ -250,6 +256,217 @@ describe('chatSocket 연결', () => {
     expect(socket.state.value).toBe('reconnecting')
   })
 
+  it('online이 되면 연결된 것처럼 보이는 죽은 연결을 버리고 새로 연결해 구독을 되살린다', async () => {
+    setup()
+    const onMessage = vi.fn()
+    const onSubscribed = vi.fn()
+    socket.subscribe('/sub/chat/rooms/12', onMessage, { onSubscribed })
+    await startAndOpen()
+    const dead = last()
+    window.dispatchEvent(new Event('online'))
+    expect(dead.forced).toBe(true)
+    expect(socket.state.value).toBe('reconnecting')
+    expect(() => socket.publish('/pub/chat/messages', {})).toThrow('NOT_CONNECTED')
+    expect(instances).toHaveLength(2)
+    await last().ready
+    last().open()
+    expect(socket.state.value).toBe('connected')
+    expect(onSubscribed).toHaveBeenCalledTimes(2)
+
+    dead.close(1006) // 버린 연결의 늦은 닫힘은 새 연결을 건드리지 않는다
+    expect(socket.state.value).toBe('connected')
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(instances).toHaveLength(2)
+  })
+
+  it('브라우저가 offline을 알리면 heartbeat를 기다리지 않고 끊고, online이 되면 다시 연결한다', async () => {
+    setup()
+    await startAndOpen()
+    const dead = last()
+    window.dispatchEvent(new Event('offline'))
+    expect(dead.forced).toBe(true)
+    expect(socket.state.value).toBe('offline')
+    expect(() => socket.publish('/pub/chat/messages', {})).toThrow('NOT_CONNECTED')
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(instances).toHaveLength(1) // 끊긴 동안 헛되이 시도하지 않는다
+    window.dispatchEvent(new Event('online'))
+    await last().ready
+    last().open()
+    expect(socket.state.value).toBe('connected')
+  })
+
+  it('offline으로 멈춘 동안에도 retry()로 직접 연결할 수 있고, 로그아웃한 뒤에는 offline을 무시한다', async () => {
+    setup()
+    await startAndOpen()
+    window.dispatchEvent(new Event('offline'))
+    socket.retry()
+    await last().ready
+    last().open()
+    expect(socket.state.value).toBe('connected')
+    const c = last()
+    socket.stop()
+    c.forced = false
+    window.dispatchEvent(new Event('offline'))
+    expect(c.forced).toBe(false)
+  })
+
+  it('reconnect()는 연결된 것처럼 보이는 연결을 버리고 새로 연결하며, 이미 다시 연결하는 중이면 그대로 둔다', async () => {
+    setup()
+    await startAndOpen()
+    const dead = last()
+    socket.reconnect()
+    expect(dead.forced).toBe(true)
+    expect(socket.state.value).toBe('reconnecting')
+    socket.reconnect()
+    expect(instances).toHaveLength(2)
+  })
+
+  it('다시 연결을 기다리던 중 online이 되면 바로 한 번만 연결하고, 로그아웃한 뒤에는 연결하지 않는다', async () => {
+    setup()
+    await startAndOpen()
+    last().close(1006)
+    window.dispatchEvent(new Event('online'))
+    expect(instances).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(instances).toHaveLength(2)
+    socket.stop()
+    window.dispatchEvent(new Event('online'))
+    expect(instances).toHaveLength(2)
+  })
+
+  describe('화면으로 돌아올 때', () => {
+    let visibility
+    let onLine
+    beforeEach(() => {
+      visibility = 'visible'
+      onLine = true
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => onLine })
+    })
+    afterEach(() => {
+      delete document.visibilityState
+      delete navigator.onLine
+    })
+    const hide = () => {
+      visibility = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    const events = {
+      visibilitychange: () => {
+        visibility = 'visible'
+        document.dispatchEvent(new Event('visibilitychange'))
+      },
+      resume: () => document.dispatchEvent(new Event('resume')),
+      pageshow: () => window.dispatchEvent(new Event('pageshow')),
+      online: () => window.dispatchEvent(new Event('online')),
+    }
+
+    async function giveUp() {
+      await startAndOpen()
+      hide()
+      last().close(1006)
+      for (const wait of [100, 200, 400]) {
+        await vi.advanceTimersByTimeAsync(wait)
+        await last().ready
+        last().close(1006)
+      }
+      expect(socket.state.value).toBe('offline')
+      expect(instances).toHaveLength(4)
+    }
+
+    it('뒤에 있는 동안 연속 실패로 멈췄으면 돌아왔을 때 바로 한 번 다시 연결한다', async () => {
+      setup()
+      await giveUp()
+      hide()
+      await vi.advanceTimersByTimeAsync(60000)
+      expect(instances).toHaveLength(4)
+      events.visibilitychange()
+      expect(instances).toHaveLength(5)
+      expect(socket.state.value).toBe('reconnecting')
+      await last().ready
+      last().open()
+      expect(socket.state.value).toBe('connected')
+    })
+
+    it('다시 연결을 기다리던 중이면 기다리지 않고 한 번만 연결한다', async () => {
+      setup()
+      await startAndOpen()
+      hide()
+      last().close(1006)
+      events.visibilitychange()
+      expect(instances).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(instances).toHaveLength(2)
+    })
+
+    it('정상 연결은 그대로 두고, 서버 신호가 20초 넘게 없었으면 버리고 새로 연결한다', async () => {
+      setup()
+      await startAndOpen()
+      const c = last()
+      await vi.advanceTimersByTimeAsync(15000)
+      c.onHeartbeatReceived()
+      await vi.advanceTimersByTimeAsync(15000)
+      hide()
+      Object.values(events).slice(0, 3).forEach((fire) => fire())
+      expect(instances).toHaveLength(1)
+      vi.setSystemTime(Date.now() + 60000) // 화면이 얼어 타이머도 멈춰 있었다
+      events.resume()
+      expect(instances).toHaveLength(2)
+      expect(c.forced).toBe(true)
+    })
+
+    it('메시지만 오가 heartbeat가 없던 연결도 정상으로 본다', async () => {
+      setup()
+      socket.subscribe('/sub/chat/rooms/1', vi.fn())
+      await startAndOpen()
+      await vi.advanceTimersByTimeAsync(15000)
+      last().subs[0].callback({ body: '{}' })
+      await vi.advanceTimersByTimeAsync(15000)
+      events.visibilitychange()
+      expect(instances).toHaveLength(1)
+    })
+
+    it.each([
+      ['visibilitychange', 'resume', 'pageshow', 'online'],
+      ['online', 'pageshow', 'resume', 'visibilitychange'],
+      ['resume', 'online', 'visibilitychange', 'online'],
+    ])('%s, %s, %s, %s가 연달아 와도 한 번만 새로 연결한다', async (...order) => {
+      setup()
+      await startAndOpen()
+      hide()
+      vi.setSystemTime(Date.now() + 60000)
+      visibility = 'visible'
+      for (const name of order) {
+        events[name]()
+        await vi.advanceTimersByTimeAsync(20)
+      }
+      expect(instances).toHaveLength(2)
+      await last().ready
+      last().open()
+      order.forEach((name) => events[name]())
+      expect(instances).toHaveLength(2)
+      expect(socket.state.value).toBe('connected')
+    })
+
+    it('인터넷이 없거나 화면이 숨어 있거나 로그아웃했으면 연결하지 않는다', async () => {
+      setup()
+      await startAndOpen()
+      onLine = false
+      window.dispatchEvent(new Event('offline'))
+      events.visibilitychange()
+      expect(instances).toHaveLength(1)
+      onLine = true
+      hide()
+      events.pageshow()
+      expect(instances).toHaveLength(1)
+      events.online()
+      expect(instances).toHaveLength(2)
+      socket.stop()
+      Object.values(events).forEach((fire) => fire())
+      expect(instances).toHaveLength(2)
+    })
+  })
+
   it('충분히 유지된 연결이 끊기면 실패 횟수를 처음부터 센다', async () => {
     setup()
     await startAndOpen()
@@ -314,5 +531,54 @@ describe('chatSocket 구독과 보내기', () => {
         headers: { 'content-type': 'application/json' },
       },
     ])
+  })
+})
+
+describe('실제 stompjs로 조용히 끊긴 연결', () => {
+  // 서버 흉내. CONNECTED까지만 답하고, close()를 불러도 닫힘을 알리지 않는다(망이 끊긴 상황)
+  class SilentWebSocket {
+    static opened = []
+    constructor() {
+      this.readyState = 0
+      this.sent = []
+      SilentWebSocket.opened.push(this)
+      setTimeout(() => {
+        this.readyState = 1
+        this.onopen?.({})
+      }, 0)
+    }
+
+    send(data) {
+      this.sent.push(data)
+      if (String(data).startsWith('CONNECT')) {
+        setTimeout(() => this.onmessage?.({ data: 'CONNECTED\nversion:1.2\nheart-beat:10000,10000\n\n\0' }), 0)
+      }
+    }
+
+    close() {
+      this.readyState = 2
+    }
+  }
+
+  it('서버 신호가 끊기면 30초 안에 알아채 다시 연결한다', async () => {
+    SilentWebSocket.opened.length = 0
+    vi.stubGlobal('WebSocket', SilentWebSocket)
+    try {
+      setup({ ClientClass: Client })
+      socket.start()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(socket.state.value).toBe('connected')
+      expect(SilentWebSocket.opened[0].sent[0]).toContain('heart-beat:10000,10000')
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(SilentWebSocket.opened[0].sent.at(-1)).toBe('\n')
+      expect(socket.state.value).toBe('connected')
+      await vi.advanceTimersByTimeAsync(20050)
+      expect(socket.state.value).toBe('reconnecting')
+      await vi.advanceTimersByTimeAsync(200)
+      expect(SilentWebSocket.opened).toHaveLength(2)
+      expect(socket.state.value).toBe('connected')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

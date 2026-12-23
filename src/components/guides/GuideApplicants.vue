@@ -2,6 +2,7 @@
 // 글쓴이가 보는 신청자 목록. 대기 중인 신청을 승인·거절한다.
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { approveApplication, getGuideApplications, rejectApplication } from '@/api/guideRecruits'
+import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -15,11 +16,14 @@ import { APPLICATION_STATUS, isActive, isFull } from './guideModel'
 const props = defineProps({
   /** GuideRecruit */
   recruit: { type: Object, required: true },
+  /** 보내다가 로그인이 풀린 이유를 알린다. 로그인이 풀리면 이 구역이 사라지고, 사라진 뒤의 emit은 버려지므로 함수로 받는다 */
+  reportSignedOut: { type: Function, required: true },
 })
 
 /** 승인 인원이 바뀌었을 수 있어 상세를 다시 읽어야 할 때 */
 const emit = defineEmits(['change'])
 
+const auth = useAuthStore()
 const loader = useLoader(() => getGuideApplications(props.recruit.recruitId))
 const list = computed(() => (Array.isArray(loader.data.value) ? loader.data.value : []))
 const active = computed(() => isActive(props.recruit))
@@ -39,6 +43,7 @@ async function decide(application, approve) {
   busyId.value = application.applicationId
   error.value = null
   notice.value = ''
+  const { recruitId } = props.recruit
   try {
     const request = approve ? approveApplication : rejectApplication
     const changed = await request(application.applicationId)
@@ -50,6 +55,7 @@ async function decide(application, approve) {
     heading.value?.focus()
   } catch (e) {
     error.value = e
+    if (e?.status === 401 && !auth.isLoggedIn && !auth.signedOutHere) props.reportSignedOut(e, recruitId)
     confirmOpen.value = false
     // 그사이 취소됐거나 정원이 찼으면 지금 상태를 다시 보여 준다
     if (e?.status === 409 || e?.status === 404) {

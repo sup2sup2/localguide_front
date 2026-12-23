@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
@@ -6,6 +7,7 @@ vi.mock('@/api/regions', () => ({ getSido: vi.fn(), getSigungu: vi.fn() }))
 vi.mock('@/api/verification', () => ({ getMyVerification: vi.fn(), verifyLocal: vi.fn() }))
 
 const { ApiError } = await import('@/api/http')
+const { useAuthStore } = await import('@/stores/auth')
 const { getSido, getSigungu } = await import('@/api/regions')
 const { getMyVerification, verifyLocal } = await import('@/api/verification')
 const { default: VerificationView } = await import('./VerificationView.vue')
@@ -23,6 +25,8 @@ const DONE = {
 }
 
 let wrapper = null
+let auth = null
+const MEMBER = { userId: '7', nickname: '마실', provider: 'KAKAO' }
 const getCurrentPosition = vi.fn()
 
 function grantPosition(lat, lng) {
@@ -34,16 +38,21 @@ function denyPosition(code) {
 }
 
 async function mountView() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  auth = useAuthStore()
+  auth.user = { ...MEMBER }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/me', component: Blank },
       { path: '/me/verification', component: VerificationView },
+      { path: '/login', component: Blank },
     ],
   })
   await router.push('/me/verification')
   await router.isReady()
-  wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] }, attachTo: document.body })
+  wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [pinia, router] }, attachTo: document.body })
   await flushPromises()
   return wrapper
 }
@@ -82,6 +91,7 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
+  auth?.$dispose()
 })
 
 describe('VerificationView', () => {
@@ -245,5 +255,63 @@ describe('VerificationView', () => {
   it('좌표를 저장하지 않는다는 안내가 있다', async () => {
     const w = await mountView()
     expect(w.text()).toContain('저장하지 않아요')
+  })
+
+  it('로그인이 풀리면 인증 정보와 고른 동네 대신 로그인 안내를 보이고, 다른 회원이면 그 회원의 것으로 다시 읽는다', async () => {
+    vi.mocked(getMyVerification).mockResolvedValueOnce(DONE)
+    const w = await mountView()
+    auth.user = null
+    await flushPromises()
+    expect(w.text()).not.toContain('종로구')
+    expect(w.find('form').exists()).toBe(false)
+    expect(w.find('[role="alert"]').text()).toContain('로그아웃돼 현지인 인증을 할 수 없어요.')
+
+    auth.user = { ...MEMBER, userId: '9' }
+    await flushPromises()
+    expect(getMyVerification).toHaveBeenCalledTimes(2)
+    expect(getSido).toHaveBeenCalledTimes(1)
+    expect(w.find('.verify__current').text()).not.toContain('종로구')
+    expect(w.findAll('select').map((s) => s.element.value)).toEqual(['', ''])
+  })
+
+  it('위치를 찾는 동안 로그인이 풀리면, 다시 로그인해도 앞 요청으로 인증하지 않는다', async () => {
+    let locate
+    getCurrentPosition.mockImplementation((ok) => (locate = () => ok({ coords: { latitude: 37.57, longitude: 126.98 } })))
+    const w = await mountView()
+    await pickRegion(w)
+    await submit(w)
+    auth.user = null
+    await flushPromises()
+    auth.user = { ...MEMBER, userId: '9' }
+    await flushPromises()
+    expect(w.find('button[type="submit"]').element.disabled).toBe(false)
+    locate()
+    await flushPromises()
+    expect(verifyLocal).not.toHaveBeenCalled()
+  })
+
+  it('인증 결과를 기다리는 동안 로그인이 풀리면 결과나 오류를 남기지 않는다', async () => {
+    grantPosition(37.57, 126.98)
+    let respond
+    vi.mocked(verifyLocal).mockReturnValue(new Promise((r) => (respond = r)))
+    const w = await mountView()
+    await pickRegion(w)
+    await submit(w)
+    auth.user = null
+    await flushPromises()
+    respond(DONE)
+    await flushPromises()
+    auth.user = { ...MEMBER, userId: '9' }
+    await flushPromises()
+    expect(w.find('.verify__result').exists()).toBe(false)
+    expect(w.text()).not.toContain('종로구 현지인')
+  })
+
+  it('직접 로그아웃하면 안내를 보이지 않는다', async () => {
+    const w = await mountView()
+    auth.signedOutHere = true
+    auth.user = null
+    await flushPromises()
+    expect(w.text()).not.toContain('할 수 없어요')
   })
 })

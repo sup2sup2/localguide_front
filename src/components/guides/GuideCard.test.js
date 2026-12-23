@@ -42,6 +42,66 @@ afterEach(() => {
   wrapper = null
 })
 
+describe('가까워진 카드만 사진 받기', () => {
+  let observers
+  beforeEach(() => {
+    observers = []
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(notify, options) {
+          Object.assign(this, { notify, options, on: false })
+          observers.push(this)
+        }
+        observe() {
+          this.on = true
+        }
+        disconnect() {
+          this.on = false
+        }
+      },
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('멀리 있으면 받지 않고 자리와 이름은 같으며, 가까워지면 한 번 받는다', async () => {
+    const w = await mountCard()
+    expect(requested()).toEqual([])
+    const button = w.find('.guide-card__photo')
+    expect(button.attributes('aria-label')).toBe('성곽길 산책 사진 3장 보기')
+    expect(button.text()).toBe('사진 3장')
+    expect(observers[0].options.rootMargin).toBe('200px')
+    observers[0].notify([{ isIntersecting: false }])
+    await flushPromises()
+    expect(requested()).toEqual([])
+    observers[0].notify([{ isIntersecting: true }])
+    await flushPromises()
+    expect(requested()).toEqual(['a'])
+    expect(button.find('img').attributes('src')).toBe('blob:a')
+    expect(observers[0].on).toBe(false)
+  })
+
+  it('인쇄하기 전에는 멀리 있는 사진도 받는다', async () => {
+    await mountCard()
+    window.dispatchEvent(new Event('beforeprint'))
+    await flushPromises()
+    expect(requested()).toEqual(['a'])
+  })
+
+  it('사진이 없는 카드는 지켜보지 않고, 사라지면 그만 지켜본다', async () => {
+    const none = await mountCard({ images: [] })
+    expect(observers).toHaveLength(0)
+    none.unmount()
+    const w = await mountCard()
+    w.unmount()
+    wrapper = null
+    expect(observers[0].on).toBe(false)
+    window.dispatchEvent(new Event('beforeprint'))
+    await flushPromises()
+    expect(requested()).toEqual([])
+  })
+})
+
 describe('투어 카드 사진', () => {
   it('사진이 없으면 사진 자리를 두지 않는다', async () => {
     const w = await mountCard({ images: [] })
@@ -98,7 +158,7 @@ describe('투어 카드 사진', () => {
   it('사진을 받지 못하면 카드에는 장수만 보이고, 열면 다시 받을 수 있다', async () => {
     vi.mocked(downloadBlob).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'x'))
     const w = await mountCard()
-    expect(w.find('.guide-card__photo').text()).toBe('사진 3')
+    expect(w.find('.guide-card__photo').text()).toBe('사진 3장')
     await open(w)
     expect(w.text()).toContain('사진을 불러오지 못했어요.')
     vi.mocked(downloadBlob).mockImplementation(async (id) => new File(['x'], id))

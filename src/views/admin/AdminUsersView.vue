@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { ref } from 'vue'
 import { getAdminUsers, revokeUserVerification, withdrawUser } from '@/api/admin'
 import { formatDate } from '@/utils/format'
 import AdminConfirm from '@/components/admin/AdminConfirm.vue'
@@ -21,18 +21,21 @@ import { usePagedQuery } from '@/components/admin/usePagedQuery'
 import BaseButton from '@/components/common/BaseButton.vue'
 
 const heading = ref(null)
-const list = usePagedQuery({ parse: parseUserQuery, fetch: getAdminUsers })
+const nickname = ref('')
+const list = usePagedQuery({
+  parse: parseUserQuery,
+  fetch: getAdminUsers,
+  onMove: (s) => {
+    nickname.value = s.nickname
+  },
+})
 const action = useAdminAction({ reload: list.reload, heading })
 const { state, items, total, result } = list
 
-const nickname = ref('')
-watch(
-  () => state.value.nickname,
-  (v) => {
-    nickname.value = v
-  },
-  { immediate: true },
-)
+// 인증 상태는 고르는 즉시 찾으므로 같은 폼에 쓰던 닉네임도 함께 적용한다
+function onStatus(verificationStatus) {
+  list.update({ nickname: clipNickname(nickname.value), verificationStatus })
+}
 
 function askRevoke(user) {
   action.ask({
@@ -81,17 +84,19 @@ function askWithdraw(user) {
       aria-label="회원 찾기"
       @submit.prevent="list.update({ nickname: clipNickname(nickname) })"
     >
-      <label class="filters__field">
-        <span>닉네임</span>
-        <input v-model="nickname" class="input" type="search" :maxlength="NICKNAME_QUERY_MAX" autocomplete="off" />
-      </label>
-      <BaseButton type="submit" size="sm">찾기</BaseButton>
+      <div class="filters__find">
+        <label class="filters__field">
+          <span>닉네임</span>
+          <input v-model="nickname" class="input" type="search" :maxlength="NICKNAME_QUERY_MAX" autocomplete="off" />
+        </label>
+        <BaseButton type="submit" size="sm">찾기</BaseButton>
+      </div>
       <label class="filters__field">
         <span>인증 상태</span>
         <select
           class="input"
           :value="state.verificationStatus"
-          @change="list.update({ verificationStatus: $event.target.value })"
+          @change="onStatus($event.target.value)"
         >
           <option v-for="o in VERIFICATION_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
         </select>
@@ -165,6 +170,27 @@ function askWithdraw(user) {
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 10px;
+}
+
+/* "찾기"가 옆의 "인증 상태"에 붙지 않고, 좁은 화면에서 입력칸이 넘치지 않게 한다 */
+.filters__find {
+  max-width: 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.filters__find .filters__field {
+  flex: 0 1 260px;
+  min-width: 0;
+}
+
+.filters__find .input {
+  width: 100%;
+}
+
+.filters__find .btn {
+  flex: none;
 }
 
 .filters__field {

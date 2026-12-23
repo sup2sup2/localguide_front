@@ -51,6 +51,7 @@ async function mountView() {
       { path: '/', component: Blank },
       { path: '/me', component: Blank },
       { path: '/me/withdraw', component: WithdrawView },
+      { path: '/login', component: Blank },
     ],
   })
   await router.push('/me/withdraw')
@@ -85,7 +86,7 @@ describe('WithdrawView', () => {
     expect(text).toContain('내가 쓴 글')
     expect(text).toContain('3개')
     expect(text).toContain('2곳')
-    expect(text).toContain('내 산책 코스')
+    expect(text).toContain('내 마실 코스')
     expect(text).toContain('2개')
     expect(w.text()).toContain('탈퇴한 회원')
   })
@@ -147,5 +148,144 @@ describe('WithdrawView', () => {
     expect(w.find('.withdraw__list').text()).toContain('2개')
     await w.find('input[type="checkbox"]').setValue(true)
     expect(submitButton(w).element.disabled).toBe(false)
+  })
+
+  it('로그인이 풀리면 내용과 열린 확인 창 대신 로그인 안내를 보이고, 다시 로그인되면 처음부터 확인받는다', async () => {
+    const { w, auth } = await mountView()
+    await w.find('input[type="checkbox"]').setValue(true)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    auth.user = null
+    await flushPromises()
+    expect(w.find('.withdraw__list').exists()).toBe(false)
+    expect(w.find('dialog').element.open).toBe(false)
+    expect(w.find('[role="alert"]').text()).toContain('로그아웃돼 탈퇴할 수 없어요.')
+
+    vi.mocked(getWithdrawalPreview).mockResolvedValue({ userId: '9', localPosts: 5, refreshTokens: 1 })
+    auth.user = { userId: '9', nickname: '이웃', provider: 'KAKAO' }
+    await flushPromises()
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(w.find('dialog').element.open).toBe(false)
+    expect(w.find('.withdraw__list').text()).toContain('5개')
+    expect(submitButton(w).element.disabled).toBe(true)
+    expect(withdraw).not.toHaveBeenCalled()
+  })
+
+  it('탈퇴를 마치고 홈으로 가는 동안 로그인 안내를 보이지 않는다', async () => {
+    vi.mocked(withdraw).mockResolvedValue(null)
+    const { w, router } = await mountView()
+    await w.find('input[type="checkbox"]').setValue(true)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    let pass
+    const off = router.beforeResolve(() => new Promise((r) => (pass = r)))
+    await dialogConfirm(w).trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/me/withdraw')
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    off()
+    pass(true)
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/')
+  })
+
+  it('계정이 바뀌어 거절되면 그 이유를 보이고, 다시 로그인하면 사라진다', async () => {
+    vi.mocked(withdraw).mockImplementation(async () => {
+      const e = new ApiError(401, 'ACCOUNT_CHANGED', 'x')
+      setAccessToken(null, e)
+      throw e
+    })
+    const { w, auth } = await mountView()
+    await w.find('input[type="checkbox"]').setValue(true)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    await dialogConfirm(w).trigger('click')
+    await flushPromises()
+    expect(w.find('.signed-out').text()).toContain('다른 계정으로 로그인해 요청을 보내지 않았어요')
+    expect(w.find('.signed-out').text()).not.toContain('다시 해 주세요') // 지금 계정을 탈퇴하라는 말이 된다
+    auth.user = { userId: '7', nickname: '마실', provider: 'KAKAO' }
+    await flushPromises()
+    auth.user = null // 이번에는 다른 이유로 로그아웃됐다
+    await flushPromises()
+    expect(w.find('.signed-out').text()).toContain('로그아웃돼 탈퇴할 수 없어요.')
+  })
+
+  // 탈퇴를 마치는 순간 서버와 DB의 연결이 끊기면, 탈퇴됐어도 500 INTERNAL_ERROR가 온다
+  it.each([
+    ['응답이 끊긴', 0, 'NETWORK_ERROR', '응답을 받지 못해'],
+    ['서버 오류가 난', 500, 'INTERNAL_ERROR', '서버에 문제가 생겨'],
+  ])('탈퇴 요청에 %s 뒤 로그아웃되면 탈퇴됐을 수 있다고 알리고, 다시 로그인하면 잊는다', async (_, status, code, why) => {
+    vi.mocked(withdraw)
+      .mockRejectedValueOnce(new ApiError(status, code, 'x'))
+      .mockImplementationOnce(async () => {
+        setAccessToken(null)
+        throw new ApiError(401, 'UNAUTHORIZED', 'x')
+      })
+    const { w, auth } = await mountView()
+    await w.find('input[type="checkbox"]').setValue(true)
+    for (const text of [`${why} 탈퇴됐는지 알 수 없어요`, '앞에서 보낸 탈퇴가 처리됐을 수 있어요']) {
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      await dialogConfirm(w).trigger('click')
+      await flushPromises()
+      expect(w.find('[role="alert"]').text()).toContain(text)
+    }
+    auth.user = { userId: '7', nickname: '마실', provider: 'KAKAO' }
+    await flushPromises()
+    auth.user = null
+    await flushPromises()
+    expect(w.find('[role="alert"]').text()).toContain('로그아웃돼 탈퇴할 수 없어요.')
+  })
+
+  it('결과를 모르는 탈퇴 요청 뒤에 계정이 바뀌면 탈퇴됐을 수 있다고 함께 알린다', async () => {
+    let fail
+    vi.mocked(withdraw).mockReturnValue(new Promise((_r, reject) => (fail = reject)))
+    const { w } = await mountView()
+    await w.find('input[type="checkbox"]').setValue(true)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    await dialogConfirm(w).trigger('click')
+    setAccessToken(null, new ApiError(401, 'ACCOUNT_CHANGED', 'x'))
+    fail(new ApiError(0, 'TIMEOUT', 'x'))
+    await flushPromises()
+    const text = w.find('.signed-out').text()
+    expect(text).toContain('다른 계정으로 로그인해')
+    expect(text).toContain('앞에서 보낸 탈퇴가 처리됐을 수 있어요')
+    expect(text).not.toContain('보내지 않았어요')
+  })
+
+  it('인터넷이 끊긴 채 보낸 탈퇴는 처리됐을 수 있다고 하지 않는다', async () => {
+    vi.mocked(withdraw).mockRejectedValue(new ApiError(0, 'NETWORK_ERROR', 'x'))
+    const { w, auth } = await mountView()
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await w.find('input[type="checkbox"]').setValue(true)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    await dialogConfirm(w).trigger('click')
+    await flushPromises()
+    online.mockRestore()
+    expect(w.find('#withdraw-error').text()).toContain('서버에 연결할 수 없어요')
+    auth.user = null
+    await flushPromises()
+    expect(w.find('.signed-out').text()).not.toContain('처리됐을 수 있어요')
+  })
+
+  it('탈퇴 요청이 세션 만료로 거절되면 확인 창을 닫고 로그인 안내만 보인다', async () => {
+    vi.mocked(withdraw).mockImplementation(async () => {
+      setAccessToken(null)
+      throw new ApiError(401, 'UNAUTHORIZED', 'x')
+    })
+    const { w, auth } = await mountView()
+    await w.find('input[type="checkbox"]').setValue(true)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    await dialogConfirm(w).trigger('click')
+    await flushPromises()
+    expect(w.find('dialog').element.open).toBe(false)
+    expect(w.findAll('[role="alert"]').map((a) => a.text()).join()).toContain('로그아웃돼 탈퇴할 수 없어요.')
+    auth.user = { userId: '7', nickname: '마실', provider: 'KAKAO' }
+    await flushPromises()
+    expect(w.find('#withdraw-error').exists()).toBe(false)
+    expect(submitButton(w).element.disabled).toBe(true)
   })
 })

@@ -1,14 +1,18 @@
 <script setup>
 import { computed, onMounted } from 'vue'
 import { messageOf } from '@/api/errors'
+import { useAuthStore } from '@/stores/auth'
 import { useChatStore } from '@/stores/chat'
+import { seoulNow } from '@/utils/format'
+import SignedOutNotice from '@/components/auth/SignedOutNotice.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import ChatConnectionNotice from '@/components/chat/ChatConnectionNotice.vue'
-import { formatRoomTime, initialOf, isWithdrawnPartner, roomName } from '@/components/chat/chatUtils'
+import { formatRoomTime, initialOf, isWithdrawnPartner, roomName, roomRecruitTitle } from '@/components/chat/chatUtils'
 
+const auth = useAuthStore()
 const chat = useChatStore()
 
 // 새 1:1 대화를 시작할 상대를 고르는 API가 없어서, 이미 있는 방만 보여 준다.
@@ -27,7 +31,7 @@ function tintOf(roomId) {
 }
 
 const items = computed(() => {
-  const now = new Date()
+  const now = seoulNow()
   return chat.rooms.map((room) => {
     const name = roomName(room)
     const withdrawn = isWithdrawnPartner(room)
@@ -35,6 +39,7 @@ const items = computed(() => {
     return {
       room,
       name,
+      recruitTitle: roomRecruitTitle(room),
       withdrawn,
       initial: initialOf(name),
       tint: withdrawn ? 'var(--c-line)' : tintOf(room.roomId),
@@ -47,8 +52,8 @@ const items = computed(() => {
 })
 
 onMounted(() => {
-  // 들어올 때마다 최신 목록을 다시 읽는다. 그 뒤 갱신은 chat-updates로 이어진다.
-  chat.loadRooms()
+  // 들어올 때마다 최신 목록을 읽는다(로그인하며 막 읽었으면 그대로 쓴다). 그 뒤 갱신은 chat-updates로 이어진다.
+  chat.refreshRooms()
 })
 </script>
 
@@ -56,14 +61,21 @@ onMounted(() => {
   <div class="container page chat-list">
     <PageHeader title="채팅" description="동네에서 나눈 대화를 이어 가요." />
 
+    <SignedOutNotice
+      v-if="!auth.isLoggedIn"
+      class="chat-list__conn"
+      view-only
+      message="로그아웃돼 대화 목록을 볼 수 없어요. 다른 탭에서 같은 계정으로 로그인했다면 다시 확인해 주세요."
+    />
     <ChatConnectionNotice
+      v-else
       class="chat-list__conn"
       :state="chat.connection"
       :problem="liveProblem"
       @retry="chat.retryConnection()"
     />
 
-    <section class="chat-list__body" aria-label="대화 목록" :aria-busy="firstLoading ? 'true' : undefined">
+    <section v-if="auth.isLoggedIn" class="chat-list__body" aria-label="대화 목록" :aria-busy="firstLoading ? 'true' : undefined">
       <LoadingBlock v-if="firstLoading" :lines="4" label="대화 목록 불러오는 중" />
       <ErrorNotice
         v-else-if="showError"
@@ -75,7 +87,9 @@ onMounted(() => {
       <EmptyState
         v-else-if="!items.length"
         message="아직 나눈 대화가 없어요"
-        description="다른 회원과 대화가 생기면 여기에 모여요."
+        description="투어 화면에서 가이드에게 문의하면 여기에서 이어져요."
+        action-label="동네 투어 보기"
+        action-to="/guides"
       />
       <ul v-else class="rooms">
         <li v-for="it in items" :key="it.room.roomId">
@@ -87,6 +101,7 @@ onMounted(() => {
                 <span v-if="it.room.readOnly" class="room__tag">대화 종료</span>
                 <time v-if="it.time" class="room__time" :datetime="it.room.lastMessageAt">{{ it.time }}</time>
               </span>
+              <span v-if="it.recruitTitle" class="room__recruit">{{ it.recruitTitle }}</span>
               <span class="room__preview">{{ it.preview }}</span>
             </span>
             <span v-if="it.unread" class="room__unread">
@@ -211,9 +226,19 @@ onMounted(() => {
   color: var(--c-muted);
 }
 
+.room__recruit {
+  font-size: var(--fs-sub);
+  font-weight: 700;
+  color: var(--c-pine);
+}
+
 .room__preview {
   font-size: var(--fs-sub);
   color: var(--c-muted);
+}
+
+.room__recruit,
+.room__preview {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

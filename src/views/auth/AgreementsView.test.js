@@ -139,6 +139,22 @@ describe('AgreementsView', () => {
     expect(router.currentRoute.value.fullPath).toBe('/login')
   })
 
+  it.each([
+    ['/me?tab=1', '/me?tab=1'],
+    ['//evil.example.com', undefined],
+  ])('가입 시간이 지나 로그인 화면으로 갈 때 보관한 위치(%s)를 이어 준다', async (saved, redirect) => {
+    sessionStorage.setItem('masil-login-redirect', saved)
+    vi.mocked(submitAgreements).mockRejectedValue(new ApiError(401, 'SIGNUP_SESSION_EXPIRED', 'x'))
+    const { w, router } = await mountView()
+    await checkboxes(w)[0].setValue(true)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    await w.findAll('[role="alert"] button').find((b) => b.text() === '로그인 화면으로 가기').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(router.currentRoute.value.query.redirect).toBe(redirect)
+  })
+
   it('그 밖의 오류는 messageOf 문구를 보이고 다시 시도할 수 있다', async () => {
     vi.mocked(submitAgreements).mockRejectedValue(new ApiError(403, 'INVALID_ORIGIN', 'x'))
     const { w } = await mountView()

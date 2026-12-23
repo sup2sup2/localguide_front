@@ -1,7 +1,8 @@
 <script setup>
 // 추천 글(현지인 노트) 상세. 누구나 볼 수 있고, 숨김 글은 쓴 사람에게만 보인다(아니면 404).
-import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { ApiError } from '@/api/http'
 import { deleteLocalPost, getLocalPost } from '@/api/localPosts'
 import { useAuthStore } from '@/stores/auth'
 import { contentTypeName, SOURCE_TAG } from '@/utils/contentTypes'
@@ -26,7 +27,7 @@ const props = defineProps({
 
 const router = useRouter()
 const auth = useAuthStore()
-const listTo = { path: '/explore', query: { source: 'LOCAL' } }
+const listTo = '/courses'
 const goBack = useBackToList(listTo)
 
 /** 보는 사람. 로그인 확인 전에는 null이고, 확인이 끝나면 회원 ID나 빈 문자열이다. */
@@ -35,9 +36,15 @@ const viewer = computed(() => (auth.ready ? auth.user?.userId || '' : null))
 // 응답이 어느 글의 것인지 함께 보관한다(주소의 postId가 바뀌는 경우)
 const loader = useLoader(async () => {
   const id = props.postId
-  return { id, post: await getLocalPost(id) }
+  const by = viewer.value
+  return { id, by, post: await getLocalPost(id) }
 })
-const post = computed(() => (loader.data.value?.id === props.postId ? loader.data.value.post : null))
+// 로그인·로그아웃한 뒤 다시 읽는 동안에도 쓰던 댓글이 사라지지 않게 글을 계속 보이되, 앞 회원의 권한은 뺀다
+const post = computed(() => {
+  const { id, by, post: loaded } = loader.data.value || {}
+  if (id !== props.postId) return null
+  return by === viewer.value ? loaded : { ...loaded, editable: false, liked: false }
+})
 const error = computed(() => loader.error.value)
 // 없는 글(404)과 형식이 틀린 주소(400)는 같은 안내를 보인다
 const notFound = computed(() => !!error.value && (error.value.status === 404 || error.value.code === 'INVALID_REQUEST'))
@@ -91,6 +98,26 @@ const confirmOpen = ref(false)
 const deleting = ref(false)
 const deleteError = ref(null)
 
+// 로그아웃하거나 다른 글로 옮기면 앞 회원·앞 글의 오류와 확인 창을 치운다.
+// 세션이 끝나며 실패한 요청의 오류는 토큰을 비운 뒤에 오므로, 바로(sync) 비워야 그 이유가 지워지지 않는다.
+watch(
+  [() => props.postId, viewer],
+  () => {
+    deleteError.value = null
+    confirmOpen.value = false
+  },
+  { flush: 'sync' },
+)
+
+/** 이 화면을 떠났거나 떠나는 중인지. 늦게 온 삭제 응답이 다른 화면에서 마이페이지로 데려가지 않게 한다 */
+let left = false
+onBeforeRouteLeave(() => {
+  left = true
+})
+onBeforeUnmount(() => {
+  left = true
+})
+
 function askDelete() {
   deleteError.value = null
   confirmOpen.value = true
@@ -99,11 +126,27 @@ function askDelete() {
 async function onDelete() {
   if (deleting.value) return
   deleting.value = true
+  left = false // 나가려다 다음 화면을 받지 못해 남았을 수 있다
+  const id = props.postId
+  const by = viewer.value
   try {
-    await deleteLocalPost(props.postId)
+    try {
+      await deleteLocalPost(id)
+    } catch (e) {
+      if (e?.status !== 404) throw e // 없으면 이미 지워진 것이다(응답을 놓쳤거나 다른 창에서 지움)
+    }
+    if (id !== props.postId) return
     confirmOpen.value = false
-    router.replace('/me')
+    if (!left && viewer.value === by) {
+      router.replace('/me')
+      return
+    }
+    // 나가지 못하고 남거나 그사이 로그아웃해도 지운 글을 보이지 않는다. 다시 읽던 것이 되살리지 않게 함께 버린다
+    loader.reset()
+    loader.error.value = new ApiError(404, 'NOT_FOUND')
   } catch (e) {
+    if (id !== props.postId) return
+    if (viewer.value !== by && e?.status !== 401) return // 앞 회원의 오류다. 401은 로그인이 풀린 이유라 남긴다
     deleteError.value = e
     confirmOpen.value = false
   } finally {
@@ -126,13 +169,14 @@ watch(
   <div class="container page post" :aria-busy="loader.loading.value ? 'true' : undefined">
     <template v-if="notFound">
       <h1 class="post__title">찾는 노트가 없어요</h1>
-      <p class="post__missing-desc">지워졌거나 더 이상 보여 주지 않는 글이에요. 둘러보기에서 다른 노트를 찾아보세요.</p>
+      <p class="post__missing-desc">지워졌거나 더 이상 보여 주지 않는 글이에요. 마실 코스에서 다른 노트를 찾아보세요.</p>
       <BaseButton :to="listTo">현지인 노트 둘러보기</BaseButton>
     </template>
 
-    <template v-else-if="error">
+    <template v-else-if="error && !post">
       <h1 class="sr-only">현지인 노트</h1>
       <ErrorNotice :error="error" retry :retrying="loader.loading.value" @retry="loader.load" />
+      <BaseButton class="post__leave" variant="secondary" @click="goBack">목록으로</BaseButton>
     </template>
 
     <template v-else-if="!post">
@@ -141,6 +185,7 @@ watch(
     </template>
 
     <template v-else>
+      <ErrorNotice v-if="error" class="post__stale" :error="error" retry :retrying="loader.loading.value" @retry="loader.load" />
       <p v-if="post.hidden" class="post__hidden">숨김 처리된 글이에요. 쓴 사람만 볼 수 있어요.</p>
       <header class="post__head">
         <div class="post__head-text">
@@ -201,7 +246,7 @@ watch(
           </div>
         </aside>
 
-        <PostComments :key="`${post.postId}-${viewer}`" class="post__comments" :post-id="post.postId" />
+        <PostComments :key="post.postId" class="post__comments" :post-id="post.postId" />
       </div>
 
       <ConfirmDialog
@@ -218,6 +263,10 @@ watch(
 </template>
 
 <style scoped>
+.post__leave {
+  margin-top: 24px;
+}
+
 .post__title {
   font-size: clamp(28px, 4vw, 40px);
   line-height: 1.3;
@@ -226,6 +275,10 @@ watch(
 .post__missing-desc {
   margin: 10px 0 20px;
   color: var(--c-muted);
+}
+
+.post__stale {
+  margin-bottom: 16px;
 }
 
 .post__hidden {

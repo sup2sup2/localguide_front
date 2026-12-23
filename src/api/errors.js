@@ -70,8 +70,17 @@ export const ERROR_MESSAGES = {
 
   // 프런트에서 만드는 코드
   SESSION_ENDED: '로그아웃된 상태예요. 다시 로그인해 주세요.',
+  ACCOUNT_CHANGED:
+    '이 브라우저에서 다른 계정으로 로그인해 요청을 보내지 않았어요. 쓰던 내용이 있으면 복사해 두고, 새로고침한 뒤 다시 해 주세요.',
+  // 계정이 바뀐 것을 알게 된 요청이 그 화면의 것이 아닐 때(auth.signedOutError). 그 화면이 보낸 요청은 처리됐을 수 있다
+  ACCOUNT_SWITCHED: '이 브라우저에서 다른 계정으로 로그인해 이 화면은 로그아웃됐어요.',
   NETWORK_ERROR: '서버에 연결할 수 없어요. 인터넷 연결을 확인하고 다시 시도해 주세요.',
   TIMEOUT: '응답이 늦어지고 있어요. 잠시 뒤 다시 시도해 주세요.',
+  OUTCOME_UNKNOWN: '서버의 답을 제대로 받지 못해 저장됐는지 알 수 없어요. 다시 누르면 저장됐는지 먼저 확인해요.',
+  SAVED_POST_GONE: '앞에서 저장된 것이 그사이 지워졌어요. 다시 누르면 새로 저장해요.',
+  SAVED_POST_TYPE:
+    '앞에서 보낸 노트가 이미 저장됐고, 저장된 노트는 추천 종류를 바꿀 수 없어요. 종류를 되돌려 저장하거나, 저장된 노트를 지운 뒤 다시 눌러 주세요.',
+  COMMENT_SAVED_BEFORE: '앞에서 보낸 글은 저장됐어요. 이 글도 남기려면 다시 눌러 주세요.',
   PAYMENT_WINDOW_FAILED: '결제창에서 결제를 마치지 못했어요. 잠시 뒤 다시 시도해 주세요.',
   REJECT_CARD_COMPANY: '카드사가 결제를 거절했어요. 카드 상태를 확인하거나 다른 카드로 결제해 주세요.', // 토스가 보내는 코드
   CANCELED: '요청을 취소했어요.',
@@ -79,6 +88,26 @@ export const ERROR_MESSAGES = {
 }
 
 const DEFAULT_MESSAGE = ERROR_MESSAGES.UNKNOWN
+
+/**
+ * 서버가 처리했는지 알 수 없는 실패인지(타임아웃, 연결 끊김, 중간 서버가 만든 5xx).
+ * 백엔드가 만든 오류에는 코드가 있고, 500 INTERNAL_ERROR(isCommitUnknown) 말고는 처리하지 않은 것이다.
+ */
+export function isOutcomeUnknown(error) {
+  // 원 요청은 401로 거절됐고 토큰 재발급이 실패한 경우다(http.js가 재발급 오류를 대신 던진다)
+  if (error?.cause?.config?.url === '/auth/refresh') return false
+  return error?.status === 0 || (error?.status >= 500 && error.code === 'UNKNOWN')
+}
+
+/**
+ * 다시 보내기 전에 앞의 결과를 알려야 하는 요청(새 글과 댓글의 등록, 탈퇴, 관리자의 변경)이 처리됐는지 알 수 없는 실패인지.
+ * 처리를 마치는 순간 서버와 DB의 연결이 끊기면 처리됐어도 500 INTERNAL_ERROR가 오므로 함께 넣는다.
+ * 그 밖의 오류 코드는 처리하지 않은 것이다.
+ */
+export function isCommitUnknown(error) {
+  if (error?.cause?.config?.url === '/auth/refresh') return false
+  return isOutcomeUnknown(error) || (error?.status === 500 && error.code === 'INTERNAL_ERROR')
+}
 
 /**
  * 에러를 화면에 보여 줄 한국어 문구로 바꾼다.

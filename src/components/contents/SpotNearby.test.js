@@ -29,6 +29,16 @@ describe('SpotNearby', () => {
     expect(w.findComponent(RouterLinkStub).props('to')).toBe('/places/8')
   })
 
+  it('사진을 받지 못하면 그림만 빼고 자리와 링크는 둔다', async () => {
+    const w = mountNearby()
+    await w.findAll('.nearby__item')[0].find('img').trigger('error')
+    expect(w.findAll('.nearby__item').map((i) => i.find('img').exists())).toEqual([false, true, true])
+    expect(w.findAll('.nearby__photo')).toHaveLength(3)
+    // 다른 장소의 근처에 같은 사진이 다시 나와도 깨진 그림을 보이지 않는다
+    await w.setProps({ spotId: '20', sights: [SIGHTS[1], SIGHTS[0]] })
+    expect(w.findAll('.nearby__item').map((i) => i.find('img').exists())).toEqual([true, false, true])
+  })
+
   it('고른 순서대로 지금 장소 뒤에 붙여 코스 만들기로 넘긴다', async () => {
     const w = mountNearby()
     expect(courseLink(w)).toBeUndefined()

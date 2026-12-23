@@ -3,10 +3,12 @@
 // - 실패는 ApiError(status, code, message)로 던진다.
 // - 요청마다 메모리의 access 토큰을 Authorization: Bearer로 붙인다.
 // - 401이면 refresh 후 원 요청을 1회 재시도한다. (refresh, agreements, logout 자신은 재시도하지 않음)
+// - refresh로 받은 회원이 이 탭의 화면을 쓰던 회원과 다르면(다른 탭에서 다른 계정으로 로그인) 그 토큰을 쓰지 않고
+//   ACCOUNT_CHANGED로 끝낸다. 화면에 남은 글이 다른 회원의 이름으로 저장되지 않게 한다.
 // - refresh는 같은 탭에서는 진행 중인 Promise를 공유하고, 탭 간에는 락으로 직렬화한다.
 
 import axios from 'axios'
-import { getAccessToken, getSessionGeneration, setAccessToken } from './token'
+import { getAccessToken, getMember, getSessionGeneration, setAccessToken, setMember } from './token'
 import { withCrossTabLock } from './lock'
 
 export const API_BASE = '/api/v1'
@@ -61,6 +63,7 @@ http.interceptors.request.use((config) => {
   const token = config.noAuth ? null : getAccessToken()
   config._sentToken = token
   config._generation = getSessionGeneration()
+  config._member = getMember()
   if (token) {
     config.headers.set('Authorization', `Bearer ${token}`)
   }
@@ -116,6 +119,10 @@ function sessionEndedError() {
   return new ApiError(401, 'SESSION_ENDED', '로그아웃된 세션의 refresh 결과를 버렸습니다.')
 }
 
+function accountChangedError() {
+  return new ApiError(401, 'ACCOUNT_CHANGED', '이 화면을 쓰던 회원과 지금 로그인한 회원이 다릅니다.')
+}
+
 /** @param {number} generation refresh를 시작한 때의 세션 세대 */
 async function doRefresh(generation) {
   const ended = () => getSessionGeneration() !== generation
@@ -138,6 +145,13 @@ async function doRefresh(generation) {
   // 응답이 오기 전에 로그아웃됐으면 새 토큰을 버린다. (이 응답으로 브라우저가 받은 새 refresh 쿠키는
   // 같은 락 뒤에 줄 선 로그아웃 요청(api/auth.js logout)이 지운다.)
   if (ended()) throw sessionEndedError()
+  const member = getMember()
+  if (member && data?.userId != null && String(data.userId) !== member) {
+    const reason = accountChangedError()
+    setAccessToken(null, reason) // 이 탭은 로그아웃 상태가 된다
+    throw reason
+  }
+  if (data?.userId != null) setMember(data.userId)
   setAccessToken(data?.accessToken || null)
   return data
 }
@@ -147,6 +161,7 @@ async function doRefresh(generation) {
  * 탭 간에는 navigator.locks(미지원 시 localStorage 락)로 한 번에 하나만 보낸다.
  * 성공하면 토큰 저장소를 갱신한다. 실패하면 ApiError를 던지고, 401일 때만 토큰을 비운다.
  * 시작한 뒤 로그아웃(세션 세대 변경)됐으면 결과를 버리고 401 SESSION_ENDED를 던진다.
+ * 다른 회원의 토큰이 오면 버리고 401 ACCOUNT_CHANGED를 던진다.
  * @returns {Promise<{userId: string, accessToken: string}>}
  */
 export function refreshAccessToken() {
@@ -197,11 +212,14 @@ http.interceptors.response.use(
         try {
           await refreshAccessToken()
         } catch (refreshError) {
+          if (refreshError?.code === 'ACCOUNT_CHANGED') throw refreshError
           // 세션 만료(401)면 원 요청의 401을 그대로 알린다.
           // 네트워크 오류·타임아웃·5xx면 그 원인을 알린다(토큰은 유지됨).
           throw refreshError?.status === 401 ? apiError : refreshError
         }
       }
+      // 보낸 뒤에 이 탭이 다른 계정으로 로그인했다
+      if (config._member && config._member !== getMember()) throw accountChangedError()
       return http.request(config)
     }
     throw apiError

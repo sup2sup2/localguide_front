@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getProviders } from '@/api/auth'
 import { useAuthStore, safeRedirect } from '@/stores/auth'
+import { isInAppBrowser } from '@/utils/inAppBrowser'
 import ProviderButton from '@/components/auth/ProviderButton.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
@@ -20,6 +21,15 @@ const loading = ref(true)
 const loadError = ref(null)
 /** 공급자로 이동 중인 제공자 id. 페이지를 떠나기 전 중복 클릭을 막는다 */
 const leavingTo = ref(null)
+
+// Google은 앱 안에서 열린 웹 화면의 로그인을 막는다. 잘못 알아볼 수 있으므로 버튼은 막지 않고 알리기만 한다.
+const googleNotice = computed(() =>
+  isInAppBrowser()
+    ? `이 앱 안에서는 Google 로그인이 막힐 수 있어요. 막히면 Chrome이나 Safari 같은 브라우저에서 열${
+        providers.value.includes('kakao') ? '거나 카카오로 로그인해' : '어'
+      } 주세요.`
+    : '',
+)
 
 const oauthFailed = computed(() => route.query.error === 'oauth')
 
@@ -66,14 +76,34 @@ function choose(provider) {
   auth.startLogin(provider, redirectQuery.value || undefined)
 }
 
-// 공급자 화면에서 뒤로 가기로 돌아오면(bfcache) 버튼을 다시 쓸 수 있게 한다
-function onPageShow(e) {
-  if (e.persisted) leavingTo.value = null
+// 공급자 화면에서 뒤로 가기로 돌아오면(bfcache) 버튼을 다시 쓸 수 있게 하고, 로그인을 마치고 온 것인지 확인한다.
+// 되살아난 화면은 로그인하러 떠나기 전 상태라 스스로는 알 수 없다.
+async function onPageShow(e) {
+  if (!e.persisted) return
+  leavingTo.value = null
+  if (auth.isLoggedIn) return
+  try {
+    await auth.recheck()
+  } catch (error) {
+    // 다른 회원으로 로그인했으면 앞 회원의 내용이 남은 문서를 버리고 새로 연다. 그 밖에는 로그인하지 않은 것으로 둔다
+    if (error?.code === 'ACCOUNT_CHANGED' && !leavingTo.value) window.location.reload()
+    return
+  }
+  // 그사이 다른 화면으로 갔거나 다시 로그인하러 떠나는 중이면 끼어들지 않는다
+  if (alive && !leavingTo.value && auth.isLoggedIn) router.replace(afterLoginTarget(redirectQuery.value))
+}
+
+// 취소하거나 실패하면 서버가 redirect 없이 /login?error=oauth로 보낸다. 떠날 때 보관한 주소를 되찾아 쿼리에 다시 넣는다
+async function restoreRedirect() {
+  if (!oauthFailed.value || redirectQuery.value) return
+  const saved = auth.consumeLoginRedirect()
+  if (saved && saved !== '/') await router.replace({ query: { ...route.query, redirect: saved } })
 }
 
 onMounted(async () => {
   window.addEventListener('pageshow', onPageShow)
   loadProviders()
+  await restoreRedirect()
   await auth.init()
   if (alive && auth.isLoggedIn) {
     router.replace(afterLoginTarget(redirectQuery.value))
@@ -115,14 +145,16 @@ onBeforeUnmount(() => {
                 :provider="p"
                 :busy="leavingTo === p"
                 :disabled="leavingTo !== null && leavingTo !== p"
+                :aria-describedby="p === 'google' && googleNotice ? 'login-google-notice' : undefined"
                 @select="choose"
               />
+              <p v-if="p === 'google' && googleNotice" id="login-google-notice" class="login__in-app">{{ googleNotice }}</p>
             </li>
           </ul>
         </div>
 
         <p class="login__note">
-          로그인하면 산책 코스를 저장하고, 동네 인증을 하고, 다른 회원과 대화할 수 있어요.
+          로그인하면 마실 코스를 저장하고, 동네 인증을 하고, 다른 회원과 대화할 수 있어요.
         </p>
       </section>
     </div>
@@ -163,6 +195,12 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.login__in-app {
+  margin-top: 8px;
+  font-size: var(--fs-sub);
+  color: var(--c-muted);
 }
 
 .login__empty {

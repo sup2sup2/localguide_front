@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
@@ -11,6 +12,7 @@ vi.mock('@/api/courses', () => ({
   getCourse: vi.fn(),
   findVideoPlaces: vi.fn(),
 }))
+vi.mock('@/api/users', () => ({ getMe: vi.fn(), getMyCourses: vi.fn() }))
 vi.mock('@/api/tourSpots', async (importOriginal) => {
   const actual = await importOriginal()
   return { ...actual, getTourSpot: vi.fn() }
@@ -25,6 +27,8 @@ const { ApiError } = await import('@/api/http')
 const { searchTmapPlaces, getRoute, optimizeCourse, createCourse, updateCourse, getCourse, findVideoPlaces } =
   await import('@/api/courses')
 const { getTourSpot } = await import('@/api/tourSpots')
+const { getMyCourses } = await import('@/api/users')
+const { useAuthStore } = await import('@/stores/auth')
 const { default: CourseEditorView } = await import('./CourseEditorView.vue')
 
 const Blank = { template: '<div />' }
@@ -75,10 +79,14 @@ function routeFor(n, step = 100) {
 }
 
 async function mountAt(path) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useAuthStore().user = { userId: '9', nickname: '나', provider: 'KAKAO' }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/courses', component: Blank },
+      { path: '/me', component: Blank },
       { path: '/courses/new', component: CourseEditorView },
       { path: '/courses/:courseId', component: Blank },
       { path: '/courses/:courseId/edit', component: CourseEditorView, props: true },
@@ -86,7 +94,7 @@ async function mountAt(path) {
   })
   await router.push(path)
   await router.isReady()
-  wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router], stubs: { MapView: MapStub } }, attachTo: document.body })
+  wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [pinia, router], stubs: { MapView: MapStub } }, attachTo: document.body })
   await flushPromises()
   return { w: wrapper, router }
 }
@@ -113,12 +121,22 @@ async function pick(w, places, where) {
   await flushPromises()
 }
 
+/** 이름, 출발지, 도착지를 채워 저장할 수 있게 한다 */
+async function readyToSave() {
+  vi.mocked(getRoute).mockResolvedValue(routeFor(0))
+  const mounted = await mountAt('/courses/new')
+  await mounted.w.find('input[type="text"]').setValue('코스')
+  await pick(mounted.w, DEP, 'departure')
+  await pick(mounted.w, ARR, 'arrival')
+  return mounted
+}
+
 const stopNames = (w) => w.findAll('ol.stops > li .stop__name').map((n) => n.text())
 const button = (w, text) => w.findAll('button').find((b) => b.text() === text)
 const statusText = (w) => w.findAll('[role="status"]').map((s) => s.text()).join(' | ')
 
 beforeEach(() => {
-  const mocks = [searchTmapPlaces, getRoute, optimizeCourse, createCourse, updateCourse, getCourse, getTourSpot, findVideoPlaces]
+  const mocks = [searchTmapPlaces, getRoute, optimizeCourse, createCourse, updateCourse, getCourse, getTourSpot, findVideoPlaces, getMyCourses]
   for (const fn of mocks) {
     vi.mocked(fn).mockReset()
   }
@@ -144,6 +162,9 @@ describe('CourseEditorView 만들기', () => {
     expect(getTourSpot).toHaveBeenCalledWith('s1')
     expect(stopNames(w)).toEqual(['출발지를 골라 주세요', '백사실계곡', '도착지를 골라 주세요'])
     expect(w.text()).toContain('백사실계곡을 첫 경유지로 넣었어요')
+    // 휴대폰에서도 바로 보이게 다른 구역보다 위에 둔다
+    const text = w.text()
+    expect(text.indexOf('첫 경유지로 넣었어요')).toBeLessThan(text.indexOf('유튜브 영상으로'))
     // 출발지·도착지가 없으니 경로는 아직 묻지 않는다
     expect(getRoute).not.toHaveBeenCalled()
   })
@@ -160,6 +181,15 @@ describe('CourseEditorView 만들기', () => {
     expect(w.text()).toContain('고른 2곳을 경유지로 넣었어요')
     expect(w.text()).toContain('관광지를 경유지로 넣지 못했어요')
     expect(w.text()).toContain('어떤 곳은 위치 정보가 없어')
+  })
+
+  it('?spotId가 10곳을 넘으면 넣지 않은 수와 이유를 알린다', async () => {
+    vi.mocked(getTourSpot).mockImplementation(async (id) => ({ spotId: id, contentId: id, title: `장소${id}`, addr1: '서울', mapx: 126.9, mapy: 37.5 }))
+    const { w } = await mountAt(`/courses/new?${Array.from({ length: 12 }, (_, i) => `spotId=${i + 1}`).join('&')}`)
+    expect(stopNames(w)).toHaveLength(12) // 출발지와 도착지 자리 포함
+    expect(getTourSpot).toHaveBeenCalledTimes(10)
+    expect(statusText(w)).toContain('고른 10곳을 경유지로 넣었어요.')
+    expect(statusText(w)).toContain('경유지는 10곳까지라 뒤의 2곳은 넣지 않았어요.')
   })
 
   it('?spotId 관광지에 좌표가 없으면 넣지 않고 안내만 한다', async () => {
@@ -189,6 +219,26 @@ describe('CourseEditorView 만들기', () => {
     await pick(w, A, 'stop')
     expect(stopNames(w)).toEqual(['출발지를 골라 주세요', '백석동천 터', '도착지를 골라 주세요'])
     expect(w.findAll('[role="alert"]')).toHaveLength(0)
+  })
+
+  it('누른 결과 줄에 넣었는지와 넣지 못한 이유를 보이고, 알림은 한 번만 읽힌다', async () => {
+    const { w } = await mountAt('/courses/new')
+    await pick(w, [A, { ...B, externalPlaceId: '' }], 'stop')
+    const notes = () => w.findAll('.result').map((r) => r.find('.result__note').exists() && r.find('.result__note').text())
+    expect(notes()[0]).toBe(false)
+    expect(notes()[1]).toContain('경유지로 넣을 수 없어요')
+    const press = (p) => w.find(`button[aria-label="${p.placeName} 경유지에 추가"]`).trigger('click')
+    await press(A)
+    expect(notes()).toEqual(['이미 경유지에 있어요.', false].map((t) => t && expect.stringContaining(t)))
+    await w.find('button[aria-label="백석동천 터 빼기"]').trigger('click')
+    expect(notes()).toEqual([false, false]) // 빼고 나면 맞지 않는 안내다
+    await press(A)
+    await flushPromises()
+    expect(notes()).toEqual(['경유지로 넣었어요.', false])
+    expect(w.findAll('[role="alert"]')).toHaveLength(0)
+    expect(statusText(w).split('넣었어요')).toHaveLength(2)
+    await pick(w, DEP, 'departure')
+    expect(notes()).toEqual(['출발지로 정했어요.'])
   })
 
   it('출발지와 도착지를 고르면 RouteReq로 경로를 계산하고 지도에 [lat, lng]로 그린다', async () => {
@@ -369,6 +419,15 @@ describe('CourseEditorView 만들기', () => {
     expect(document.activeElement).toBe(title.element)
   })
 
+  it('한글을 조합하는 중에도 보이는 글자 수를 센다', async () => {
+    const { w } = await mountAt('/courses/new')
+    const name = w.find('input[type="text"]')
+    await name.trigger('compositionstart')
+    name.element.value = '산책'
+    await name.trigger('input')
+    expect(w.text()).toContain('2/100자')
+  })
+
   it('이모지로도 100자까지 쓸 수 있고, 글자 수와 제한이 맞는다', async () => {
     const { w } = await mountAt('/courses/new')
     const title = w.find('#' + w.find('label.field__label').attributes('for'))
@@ -532,6 +591,56 @@ describe('CourseEditorView 만들기', () => {
     expect(router.currentRoute.value.fullPath).toBe('/courses')
   })
 
+  it.each(['resolve', 'reject'])('저장 요청을 보낸 뒤에 나가면 결과(%s)가 와도 끌고 가지 않는다', async (kind) => {
+    const { w, router } = await readyToSave()
+    const request = deferred()
+    vi.mocked(createCourse).mockReturnValue(request.promise)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await button(w, '코스 저장').trigger('click')
+    await flushPromises()
+    expect(createCourse).toHaveBeenCalledTimes(1)
+    await router.push('/courses')
+    expect(confirm).toHaveBeenCalledWith('저장 요청을 이미 보냈어요. 나가도 저장될 수 있어요. 나갈까요?')
+    request[kind](kind === 'resolve' ? { courseId: '99' } : new ApiError(500, 'INTERNAL_ERROR', 'x'))
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/courses')
+  })
+
+  it('나가기로 한 뒤 다음 화면을 받는 동안 저장이 끝나도 옮기지 않고, 다시 눌러도 또 등록하지 않는다', async () => {
+    const { w, router } = await readyToSave()
+    const request = deferred()
+    vi.mocked(createCourse).mockReturnValue(request.promise)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await button(w, '코스 저장').trigger('click')
+    await flushPromises()
+    const nextView = deferred()
+    router.beforeResolve((to) => (to.path === '/courses' ? nextView.promise : true))
+    const leaving = router.push('/courses')
+    await flushPromises()
+    request.resolve({ courseId: '99' })
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/courses/new')
+    nextView.resolve(false) // 다음 화면을 받지 못해 이 화면에 남는다
+    await leaving
+    await button(w, '코스 저장').trigger('click')
+    await flushPromises()
+    expect(createCourse).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.fullPath).toBe('/courses/99')
+  })
+
+  it('나가기를 취소하면 저장이 끝난 뒤 상세로 간다', async () => {
+    const { w, router } = await readyToSave()
+    const request = deferred()
+    vi.mocked(createCourse).mockReturnValue(request.promise)
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await button(w, '코스 저장').trigger('click')
+    await flushPromises()
+    await router.push('/courses')
+    request.resolve({ courseId: '99' })
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/courses/99')
+  })
+
   it('바뀐 것이 없으면 묻지 않고 떠난다', async () => {
     const { router } = await mountAt('/courses/new')
     const confirm = vi.spyOn(window, 'confirm')
@@ -594,6 +703,24 @@ describe('CourseEditorView 유튜브 영상으로 만들기', () => {
     await press('2곳으로 코스 등록').trigger('click')
     await flushPromises()
     expect(createCourse.mock.calls[0][0].travelMode).toBe('WALK')
+  })
+
+  it('경로를 기다리는 동안 나가기로 하면 다음 화면을 받는 사이 경로가 와도 저장하지 않는다', async () => {
+    const { router } = await mountAt('/courses/new')
+    await findPlaces([seen('A', A), seen('B', B)])
+    const found = deferred()
+    vi.mocked(getRoute).mockReturnValue(found.promise)
+    await press('등록').trigger('click')
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const nextView = deferred()
+    router.beforeResolve(() => nextView.promise)
+    const leaving = router.push('/courses')
+    await flushPromises()
+    found.resolve(routeFor(0))
+    await flushPromises()
+    expect(createCourse).not.toHaveBeenCalled()
+    nextView.resolve(true)
+    await leaving
   })
 
   it('경로를 계산하지 못하면 저장하지 않고 이유를 알리며, 채운 장소는 남긴다', async () => {
@@ -717,6 +844,44 @@ describe('CourseEditorView 고치기', () => {
     expect(router.currentRoute.value.fullPath).toBe('/courses/5')
   })
 
+  it('바꿨다가 되돌리면 저장된 경로를 다시 쓰고, 출발 시각이 다르면 다시 계산한다', async () => {
+    vi.mocked(getCourse).mockResolvedValue(COURSE)
+    vi.mocked(getRoute).mockResolvedValue(routeFor(2, 200))
+    const { w } = await mountAt('/courses/5/edit')
+    const total = () => w.find('.summary__total').text()
+    await w.find('button[aria-label="백사실계곡 위로"]').trigger('click')
+    await flushPromises()
+    expect(total()).not.toContain('1.6km')
+    await w.find('button[aria-label="백사실계곡 아래로"]').trigger('click')
+    await flushPromises()
+    expect(total()).toBe('총 1.6km, 자동차 약 35분')
+    expect(getRoute).toHaveBeenCalledTimes(1)
+
+    const time = w.find('input[type="datetime-local"]')
+    await time.setValue('2026-12-21T18:00')
+    await flushPromises()
+    expect(getRoute).toHaveBeenCalledTimes(2)
+    expect(total()).not.toContain('1.6km')
+    await time.setValue('2026-12-21T09:00')
+    await flushPromises()
+    expect(getRoute).toHaveBeenCalledTimes(2)
+    expect(total()).toContain('1.6km')
+  })
+
+  it('출발 시각의 연도를 치는 동안에는 경로를 묻지 않는다', async () => {
+    vi.mocked(getCourse).mockResolvedValue(COURSE)
+    vi.mocked(getRoute).mockResolvedValue(routeFor(2))
+    const { w } = await mountAt('/courses/5/edit')
+    for (const year of ['0002', '0020', '0202']) {
+      await w.find('input[type="datetime-local"]').setValue(`${year}-12-21T09:00`)
+      await flushPromises()
+    }
+    expect(getRoute).not.toHaveBeenCalled()
+    await w.find('input[type="datetime-local"]').setValue('2027-12-21T09:00')
+    await flushPromises()
+    expect(vi.mocked(getRoute).mock.calls.map(([body]) => body.departureTime)).toEqual(['2027-12-21T09:00:00'])
+  })
+
   it('출발 시각만 비우면 출발 시각을 넣으라고 안내한다', async () => {
     vi.mocked(getCourse).mockResolvedValue(COURSE)
     const { w } = await mountAt('/courses/5/edit')
@@ -729,7 +894,31 @@ describe('CourseEditorView 고치기', () => {
     vi.mocked(getCourse).mockRejectedValue(new ApiError(400, 'INVALID_REQUEST', 'x'))
     const { w } = await mountAt('/courses/abc/edit')
     expect(w.text()).toContain('고칠 수 없는 코스예요')
-    expect(w.findAll('a').some((a) => a.text() === '내 코스 목록')).toBe(true)
+    expect(w.findAll('a').find((a) => a.text() === '내 코스 목록').attributes('href')).toBe('/me#courses')
+  })
+
+  it('저장했는데 옮기지 못했으면 다시 눌러도 또 저장하지 않고, 그 뒤 고친 것이 있으면 저장한다', async () => {
+    vi.mocked(getCourse).mockResolvedValue(COURSE)
+    vi.mocked(updateCourse).mockResolvedValue(COURSE)
+    const { w, router } = await mountAt('/courses/5/edit')
+    let blocked = true
+    router.beforeEach(() => !blocked)
+    const save = async () => {
+      await button(w, '고친 내용 저장').trigger('click')
+      await flushPromises()
+    }
+    await w.find('input[type="text"]').setValue('새 이름')
+    await save()
+    await save()
+    expect(updateCourse).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/courses/5/edit')
+    await w.find('input[type="text"]').setValue('더 고친 이름')
+    await save()
+    expect(updateCourse).toHaveBeenCalledTimes(2)
+    blocked = false
+    await save()
+    expect(updateCourse).toHaveBeenCalledTimes(2)
+    expect(router.currentRoute.value.path).toBe('/courses/5')
   })
 
   it('editable이 false면 상세로 돌려보낸다', async () => {
@@ -743,4 +932,68 @@ describe('CourseEditorView 고치기', () => {
     const { w } = await mountAt('/courses/5/edit')
     expect(w.text()).toContain('고칠 수 없는 코스예요')
   })
+})
+
+describe('불러오는 중에 나가기', () => {
+  it('나간 뒤에 코스가 와도 경로를 묻지 않는다', async () => {
+    const { router, respond } = await opening()
+    await router.push('/courses')
+    vi.mocked(getRoute).mockClear()
+    respond({ courseId: '5', title: '내 코스', editable: true, travelMode: 'WALK', departure: DEP, arrival: ARR, stops: [] })
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 5))
+    expect(getRoute).not.toHaveBeenCalled()
+  })
+
+  async function opening() {
+    let respond
+    vi.mocked(getCourse).mockReturnValue(new Promise((r) => (respond = r)))
+    const mounted = await mountAt('/courses/5/edit')
+    return { ...mounted, respond }
+  }
+
+  it('남의 것이어도 늦은 응답이 상세로 데려가지 않는다', async () => {
+    const { router, respond } = await opening()
+    await router.push('/courses')
+    respond({ courseId: '5', title: '남의 코스', editable: false })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/courses')
+  })
+
+  it('다음 화면을 받는 동안에도 옮기지 않고, 받지 못해 남으면 고칠 수 없다고 안내한다', async () => {
+    const { w, router, respond } = await opening()
+    let finish
+    router.beforeResolve((to) => (to.path === '/courses' ? new Promise((r) => (finish = r)) : true))
+    const leaving = router.push('/courses')
+    await flushPromises()
+    respond({ courseId: '5', title: '남의 코스', editable: false })
+    await flushPromises()
+    finish(false)
+    await leaving
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/courses/5/edit')
+    expect(w.text()).toContain('고칠 수 없는 코스예요')
+  })
+})
+
+it('응답이 끊긴 등록: 다시 누르면 내 코스에서 찾아 묻고, 맞으면 새로 만들지 않는다', async () => {
+  const { w, router } = await readyToSave()
+  let saved
+  vi.mocked(createCourse).mockImplementationOnce(async (body) => {
+    saved = { ...body, courseId: '50', createdAt: '2026-12-23T10:30:00' }
+    throw new ApiError(0, 'NETWORK_ERROR', 'x')
+  })
+  await button(w, '코스 저장').trigger('click')
+  await flushPromises()
+  expect(w.find('.save__error').text()).toContain('저장됐는지 알 수 없어요')
+  vi.mocked(getMyCourses).mockResolvedValue([{ courseId: '50', title: '코스', stopCount: 0 }, { courseId: '7', title: '코스', stopCount: 3 }])
+  vi.mocked(getCourse).mockResolvedValue(saved)
+  await button(w, '코스 저장').trigger('click')
+  await flushPromises()
+  expect(getCourse).toHaveBeenCalledTimes(1)
+  await button(w, '네, 이 코스예요').trigger('click')
+  await flushPromises()
+  expect(createCourse).toHaveBeenCalledTimes(1)
+  expect(updateCourse).not.toHaveBeenCalled()
+  expect(router.currentRoute.value.path).toBe('/courses/50')
 })

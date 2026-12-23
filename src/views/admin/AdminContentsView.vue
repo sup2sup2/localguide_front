@@ -51,24 +51,23 @@ const heading = ref(null)
 const hiddenHeading = ref(null)
 const commentPanel = ref(null)
 
+const keyword = ref('')
 const list = usePagedQuery({
   parse: parseContentQuery,
   fetch: ({ tab, keyword, page }) =>
     tab === 'recruit' ? getRecruitsForAdmin({ page }) : getContents({ source: 'LOCAL', keyword, page }),
   skip: ({ postId }) => !!postId,
+  onMove: (s) => {
+    keyword.value = s.keyword
+  },
 })
 const { state, items } = list
 const tab = computed(() => state.value.tab)
 const hiddenList = useHiddenList(tab)
 
-const keyword = ref('')
-watch(
-  () => state.value.keyword,
-  (v) => {
-    keyword.value = v
-  },
-  { immediate: true },
-)
+function changeTab(next) {
+  return list.update({ tab: next, keyword: '', postId: '' })
+}
 
 // ---- 작업 ----
 const action = useAdminAction({
@@ -123,7 +122,7 @@ function askRestore(target) {
   action.ask({
     subject: subjectOf(target),
     title: `이 ${CONTENT_LABELS[target.type]}을 복구할까요?`,
-    lines: [target.title, '다른 관리자가 이미 복구했다면 이 요청으로 다시 숨겨질 수 있어요.'],
+    lines: [target.title],
     confirmLabel: '복구',
     run: () => changeHidden(target, false),
   })
@@ -169,7 +168,7 @@ function onCommentToggle(c) {
       controls="admin-contents-panel"
       :options="TAB_OPTIONS"
       :model-value="tab"
-      @change="list.update({ tab: $event, keyword: '', postId: '' })"
+      @change="changeTab"
     />
 
     <AdminNotice :notice="action.notice.value" />
@@ -214,7 +213,9 @@ function onCommentToggle(c) {
             <template v-if="tab === 'recruit'">
               <AdminRow v-for="r in items" :key="`recruit-${r.recruitId}`">
                 <template #head>
-                  {{ r.title }}
+                  <!-- 숨긴 모집 글의 상세는 관리자에게도 404다 -->
+                  <template v-if="r.hidden">{{ r.title }}</template>
+                  <RouterLink v-else :to="`/guides/${encodeURIComponent(r.recruitId)}`">{{ r.title }}</RouterLink>
                   <span class="tag tag--tour">{{ labelOf(RECRUIT_STATUS_LABELS, r.status) }}</span>
                 </template>
                 <span>{{ r.nickname }}</span>

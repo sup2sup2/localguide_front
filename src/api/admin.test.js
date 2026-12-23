@@ -1,10 +1,9 @@
 import { AxiosError } from 'axios'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import * as admin from './admin'
-import { messageOf } from './errors'
+import { isOutcomeUnknown, messageOf } from './errors'
 import { http } from './http'
 import { setAccessToken } from './token'
-import { isOutcomeUnknown } from '@/components/admin/adminModel'
 
 const originalAdapter = http.defaults.adapter
 let sent = []
@@ -26,7 +25,7 @@ describe('관리자 API', () => {
     [() => admin.getAdminUsers({ page: 2 }), 'get', '/admin/users'],
     [() => admin.withdrawUser('9007199254740993'), 'delete', '/admin/users/9007199254740993'],
     [() => admin.revokeUserVerification('3'), 'delete', '/admin/users/3/local-verification'],
-    [() => admin.toggleContentHidden('comment', '5'), 'patch', '/admin/contents/comment/5/hide'],
+    [() => admin.setContentHidden('comment', '5', true), 'patch', '/admin/contents/comment/5/hide'],
     [() => admin.deleteContent('recruit', '6'), 'delete', '/admin/contents/recruit/6'],
     [() => admin.getTourSyncLogs({ page: 1, size: 1 }), 'get', '/admin/tour-sync/logs'],
     [() => admin.runTourSync(), 'post', '/admin/tour-sync/run'],
@@ -48,12 +47,17 @@ describe('관리자 API', () => {
     expect(sent.map((c) => c.timeout)).toEqual([admin.TOUR_SYNC_TIMEOUT, 15000])
   })
 
-  it('숨김 토글이 타임아웃돼도 다시 보내지 않는다', async () => {
+  it.each([true, false])('숨김 요청은 바랄 상태(%s)를 본문으로 보낸다', async (hidden) => {
+    await admin.setContentHidden('post', '5', hidden)
+    expect(JSON.parse(sent[0].data)).toEqual({ hidden })
+  })
+
+  it('숨김 요청이 타임아웃돼도 저절로 다시 보내지 않는다', async () => {
     http.defaults.adapter = async (config) => {
       sent.push(config)
       throw new AxiosError('timeout', 'ECONNABORTED', config)
     }
-    await expect(admin.toggleContentHidden('post', '1')).rejects.toMatchObject({ code: 'TIMEOUT', status: 0 })
+    await expect(admin.setContentHidden('post', '1', true)).rejects.toMatchObject({ code: 'TIMEOUT', status: 0 })
     expect(sent).toHaveLength(1)
   })
 
@@ -65,7 +69,7 @@ describe('관리자 API', () => {
       const response = { data: { success: false, code: 'UNAUTHORIZED' }, status: 401, headers: {}, config }
       throw new AxiosError('401', AxiosError.ERR_BAD_REQUEST, config, {}, response)
     }
-    const rejected = await admin.toggleContentHidden('post', '1').catch((e) => e)
+    const rejected = await admin.setContentHidden('post', '1', true).catch((e) => e)
     expect(sent.map((c) => c.url)).toEqual(['/admin/contents/post/1/hide', '/auth/refresh'])
     expect(rejected.status).toBe(0)
     expect(isOutcomeUnknown(rejected)).toBe(false)
@@ -73,7 +77,7 @@ describe('관리자 API', () => {
     http.defaults.adapter = async (config) => {
       throw new AxiosError('Network Error', 'ERR_NETWORK', config)
     }
-    expect(isOutcomeUnknown(await admin.toggleContentHidden('post', '1').catch((e) => e))).toBe(true)
+    expect(isOutcomeUnknown(await admin.setContentHidden('post', '1', true).catch((e) => e))).toBe(true)
     setAccessToken(null)
   })
 
