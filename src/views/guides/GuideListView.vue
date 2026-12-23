@@ -12,6 +12,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import PaginationNav from '@/components/contents/PaginationNav.vue'
 import RegionSelect from '@/components/contents/RegionSelect.vue'
 import { sameQuery } from '@/components/contents/exploreQuery'
+import { useHeldHeight } from '@/components/contents/useHeldHeight'
 import { useScrollAfterPaging } from '@/components/contents/useScrollAfterPaging'
 import GuideCard from '@/components/guides/GuideCard.vue'
 import { PAGE_MAX, STATUS_OPTIONS, parseGuideQuery, toGuideParams, toGuideQuery } from '@/components/guides/guideModel'
@@ -26,9 +27,9 @@ const key = computed(() => JSON.stringify(state.value))
 const filtered = computed(() => !!(state.value.sidoCode || state.value.status))
 
 // 응답이 어느 조건의 결과인지 함께 보관한다
-const loader = useLoader(async () => {
+const loader = useLoader(async ({ signal }) => {
   const id = key.value
-  return { id, result: await getGuideRecruits(toGuideParams(state.value)) }
+  return { id, result: await getGuideRecruits(toGuideParams(state.value), { signal }) }
 })
 const result = computed(() => (loader.data.value?.id === key.value ? loader.data.value.result : null))
 const items = computed(() => result.value?.content || [])
@@ -36,6 +37,8 @@ const totalPages = computed(() => Math.min(result.value?.totalPages || 0, PAGE_M
 const countText = computed(() => (result.value ? `투어 ${result.value.totalElements.toLocaleString('ko-KR')}개` : ''))
 
 const heading = ref(null)
+const resultsSection = ref(null)
+const heldHeight = useHeldHeight(resultsSection, loader.loading)
 
 /** 조건을 바꾼다. page를 주지 않으면 1쪽으로 돌린다. */
 function update(patch, { replace = false } = {}) {
@@ -104,7 +107,13 @@ watch(result, (r) => {
     <div class="container guides__body">
       <ChipGroup label="모집 상태" :options="STATUS_OPTIONS" :model-value="state.status" @change="update({ status: $event })" />
 
-      <section class="guides__results" aria-labelledby="guides-count" :aria-busy="loader.loading.value ? 'true' : undefined">
+      <section
+        ref="resultsSection"
+        class="guides__results"
+        :style="heldHeight"
+        aria-labelledby="guides-count"
+        :aria-busy="loader.loading.value ? 'true' : undefined"
+      >
         <h2 id="guides-count" ref="heading" class="guides__count" tabindex="-1">{{ countText || '투어' }}</h2>
         <p class="sr-only" role="status">{{ countText }}</p>
 

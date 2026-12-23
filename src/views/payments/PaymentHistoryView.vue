@@ -3,6 +3,8 @@
 import { computed, onMounted } from 'vue'
 import { getMyPayments } from '@/api/payments'
 import { formatDateTime } from '@/utils/format'
+import SignedOutNotice from '@/components/auth/SignedOutNotice.vue'
+import { useSignedOut } from '@/components/auth/useSignedOut'
 import BaseButton from '@/components/common/BaseButton.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
@@ -17,6 +19,7 @@ const list = computed(() => (Array.isArray(loader.data.value) ? loader.data.valu
 /** 확인 중이거나 환불 중인 결제가 있으면 상태가 곧 바뀐다 */
 const changing = computed(() => list.value.some((p) => isInProgress(p.status)))
 
+const { loggedIn, signedOut } = useSignedOut({ load: loader.load, clear: loader.reset })
 onMounted(loader.load)
 </script>
 
@@ -28,7 +31,13 @@ onMounted(loader.load)
       </template>
     </PageHeader>
 
-    <div class="history">
+    <SignedOutNotice
+      v-if="signedOut"
+      class="history"
+      view-only
+      message="로그아웃돼 결제 내역을 볼 수 없어요. 다른 탭에서 같은 계정으로 로그인했다면 다시 확인해 주세요."
+    />
+    <div v-else-if="loggedIn" class="history">
       <ErrorNotice
         v-if="loader.error.value"
         :error="loader.error.value"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { feeStatus, isResultUnknown, parsePaymentResult, receiptHref, settlementTotals } from './paymentModel'
+import { failedPhase, feeStatus, parsePaymentResult, receiptHref, settlementTotals } from './paymentModel'
 
 const NOW = new Date(2026, 11, 22, 12, 0)
 const BEFORE = { status: 'OPEN', meetingAt: '2026-12-25T10:00:00', feeAmount: 10000 }
@@ -48,13 +48,20 @@ describe('parsePaymentResult', () => {
 })
 
 it.each([
-  [{ status: 0, code: 'TIMEOUT' }, true],
-  [{ status: 503, code: 'PAYMENT_UNAVAILABLE' }, true],
-  [{ status: 409, code: 'PAYMENT_IN_PROGRESS' }, true],
-  [{ status: 409, code: 'PAYMENT_REJECTED' }, false],
-  [{ status: 404, code: 'NOT_FOUND' }, false],
-])('isResultUnknown(%o)는 %s', (error, expected) => {
-  expect(isResultUnknown(error)).toBe(expected)
+  [{ status: 0, code: 'TIMEOUT' }, 'unknown'],
+  [{ status: 503, code: 'PAYMENT_UNAVAILABLE' }, 'unknown'],
+  [{ status: 409, code: 'PAYMENT_IN_PROGRESS' }, 'unknown'],
+  [{ status: 409, code: 'PAYMENT_REJECTED' }, 'rejected'],
+  [{ status: 409, code: 'PAYMENT_NOT_ALLOWED' }, 'rejected'],
+  [{ status: 409, code: 'RECRUIT_NOT_OPEN' }, 'rejected'],
+  [{ status: 409, code: 'ALREADY_PAID' }, 'unknown'],
+  [{ status: 403, code: 'FORBIDDEN' }, 'unknown'],
+  [{ status: 401, code: 'UNAUTHORIZED' }, 'unknown'],
+  [{ status: 404, code: 'NOT_FOUND' }, 'missing'],
+  [{ status: 400, code: 'INVALID_REQUEST' }, 'invalid'],
+  [undefined, 'unknown'],
+])('failedPhase(%o)는 %s', (error, expected) => {
+  expect(failedPhase(error)).toBe(expected)
 })
 
 it('영수증은 https 주소만 링크로 만든다', () => {

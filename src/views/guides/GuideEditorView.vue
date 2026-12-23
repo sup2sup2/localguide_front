@@ -4,15 +4,15 @@
 // - 고칠 때는 동네를 바꿀 수 없다. 인증이 만료돼도 내 글은 고칠 수 있고, 취소했거나 시작한 투어는 고칠 수 없다.
 // - 승인한 참여자가 있으면 일시·장소·참가비를 잠그고, 정원은 승인 인원까지만 줄일 수 있다.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
-import { uploadFile } from '@/api/files'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { createGuideRecruit, getGuideRecruit, updateGuideRecruit } from '@/api/guideRecruits'
-import { getMyCourses } from '@/api/users'
+import { getMyCourses, getMyRecruits } from '@/api/users'
 import { getMyVerification } from '@/api/verification'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import { useBackToDetail } from '@/components/contents/backToList'
 import { textLength } from '@/components/courses/courseModel'
 import {
   DESCRIPTION_MAX,
@@ -23,6 +23,8 @@ import {
   buildGuideRequest,
   emptyGuideForm,
   isActive,
+  isSavedGuide,
+  isSimilarGuide,
   latestMeeting,
   toGuideForm,
   validateGuide,
@@ -31,7 +33,8 @@ import { keepValueOnWheel } from '@/components/guides/numberWheel'
 import { useLoader } from '@/components/mypage/useLoader'
 import { regionNameOf, verificationState } from '@/components/mypage/verification'
 import PostPhotoPicker from '@/components/posts/PostPhotoPicker.vue'
-import { shrinkPhoto } from '@/utils/shrinkPhoto'
+import SaveFeedback from '@/components/posts/SaveFeedback.vue'
+import { usePhotoSave } from '@/components/posts/usePhotoSave'
 import { toLocalIsoString } from '@/utils/format'
 
 /** 화면에 놓인 순서. 저장할 때 첫 오류로 포커스를 옮긴다. */
@@ -41,7 +44,7 @@ const props = defineProps({
   recruitId: { type: String, default: null },
 })
 
-const router = useRouter()
+const { toDetail, toDetailLink, isMoving } = useBackToDetail()
 const uid = useId()
 const idOf = (name) => `guide-${name}-${uid}`
 
@@ -53,6 +56,7 @@ const phase = ref('loading')
 const loadError = ref(null)
 const verification = ref('none')
 
+// 글자 수를 세는 칸은 v-model 대신 :value와 @input으로 잇는다. v-model은 한글을 조합하는 동안 값을 늦게 받는다.
 const form = ref(emptyGuideForm())
 /** PostPhotoPicker가 쓰는 사진 목록. 새 사진은 저장할 때 올린다. */
 const photos = ref([])
@@ -69,10 +73,30 @@ const courseList = computed(() => (Array.isArray(courses.data.value) ? courses.d
 
 // ---- 저장 ----
 const submitted = ref(false)
-const saving = ref(false)
-const saveError = ref(null)
+const {
+  saving,
+  progress,
+  error: saveError,
+  message: saveMessage,
+  question: saveQuestion,
+  save: runSave,
+  stop: stopSave,
+  confirmLeave,
+} = usePhotoSave('GUIDE_RECRUIT')
+const saveButton = ref(null)
+/** 응답을 받지 못한 새 투어를 내가 연 투어에서 찾는 방법 */
+const savedKind = {
+  list: getMyRecruits,
+  detail: getGuideRecruit,
+  idOf: (r) => r.recruitId,
+  similar: isSimilarGuide,
+  matches: isSavedGuide,
+}
 const saved = ref(false)
-const progress = ref('')
+/** 새 투어를 등록했는데 상세로 옮기지 못했을 때, 다시 눌러 또 등록하지 않게 한다 */
+let createdPath = ''
+/** 마지막으로 저장한 내용(currentState). 저장하고 상세로 옮기지 못했을 때, 바뀐 것이 없으면 또 저장하지 않는다 */
+let savedState = null
 const errors = computed(() => (submitted.value ? validateGuide(form.value, { recruit: recruit.value }) : {}))
 
 /** 입력칸의 id와 오류·안내 연결. 안내 문구가 있는 칸은 hint를 준다. */
@@ -85,17 +109,6 @@ function fieldAttrs(name, { hint = false } = {}) {
   }
 }
 
-/** 아직 올리지 않은 사진을 올리고, 보여 줄 순서대로 파일 ID를 준다. 다시 저장할 때 이미 올린 사진은 건너뛴다. */
-async function uploadPhotos() {
-  const waiting = photos.value.filter((p) => !p.fileId)
-  for (const [i, photo] of waiting.entries()) {
-    progress.value = `사진을 올리고 있어요. ${i + 1}/${waiting.length}`
-    photo.fileId = (await uploadFile(await shrinkPhoto(photo.file), 'GUIDE_RECRUIT')).fileId
-  }
-  progress.value = ''
-  return photos.value.map((p) => p.fileId)
-}
-
 function clearPhotos() {
   for (const p of photos.value) if (p.preview) URL.revokeObjectURL(p.preview)
   photos.value = []
@@ -103,7 +116,11 @@ function clearPhotos() {
 onBeforeUnmount(clearPhotos)
 
 async function save() {
-  if (saving.value) return
+  if (saving.value || isMoving()) return
+  if (createdPath || savedState === currentState.value) {
+    toDetail(createdPath || detailPath.value)
+    return
+  }
   submitted.value = true
   saveError.value = null
   const found = validateGuide(form.value, { recruit: recruit.value })
@@ -113,22 +130,35 @@ async function save() {
     document.getElementById(idOf(firstError))?.focus()
     return
   }
-  saving.value = true
-  try {
-    const fileIds = await uploadPhotos()
-    let id = props.recruitId
-    if (isEdit.value) await updateGuideRecruit(id, buildGuideRequest(form.value, { recruit: recruit.value, fileIds }))
-    else id = (await createGuideRecruit(buildGuideRequest(form.value, { regionCode: region.value.code, fileIds }))).recruitId
-    saved.value = true
-    router.replace(`/guides/${encodeURIComponent(id)}`)
-  } catch (e) {
-    saveError.value = e
+  const { recruitId } = props
+  const sent = currentState.value
+  await runSave({
+    photos: photos.value,
+    ...(recruitId
+      ? {
+          send: (fileIds) =>
+            updateGuideRecruit(recruitId, buildGuideRequest(form.value, { recruit: recruit.value, fileIds })),
+        }
+      : {
+          create: {
+            body: (fileIds) => buildGuideRequest(form.value, { regionCode: region.value.code, fileIds }),
+            post: createGuideRecruit,
+            put: updateGuideRecruit,
+            kind: savedKind,
+          },
+        }),
+    done: (created, leaving) => {
+      const path = `/guides/${encodeURIComponent(recruitId || created.recruitId)}`
+      saved.value = true
+      if (recruitId) savedState = sent
+      else createdPath = path
+      if (!leaving) toDetail(path)
+    },
     // 고치는 사이 다른 창에서 신청을 승인했을 수 있다
-    if (e?.code === 'RECRUIT_EDIT_RESTRICTED') refreshLimits()
-  } finally {
-    saving.value = false
-    progress.value = ''
-  }
+    failed: (e) => {
+      if (recruitId && e?.code === 'RECRUIT_EDIT_RESTRICTED') refreshLimits()
+    },
+  })
 }
 
 /** 잠글 칸을 다시 맞춘다. 바꿀 수 없게 된 칸만 저장된 값으로 되돌리고 나머지 입력은 둔다. */
@@ -148,12 +178,14 @@ const snapshot = ref('')
 const currentState = computed(() => JSON.stringify([form.value, photos.value.map((p) => p.key)]))
 const dirty = computed(() => phase.value === 'ready' && !saved.value && currentState.value !== snapshot.value)
 
-function confirmLeave() {
-  return !dirty.value || window.confirm('저장하지 않은 변경이 있어요. 이 화면을 나갈까요?')
-}
-
-onBeforeRouteLeave(confirmLeave)
-onBeforeRouteUpdate((to, from) => to.path === from.path || confirmLeave())
+/** 나가기로 했는지. 다음 화면을 받는 동안 늦게 온 응답이 상세로 데려가지 않게 한다 */
+let left = false
+onBeforeRouteLeave(() => {
+  if (!confirmLeave(dirty.value)) return false
+  left = true
+  return true
+})
+onBeforeRouteUpdate((to, from) => to.path === from.path || confirmLeave(dirty.value))
 
 function onBeforeUnload(e) {
   if (!dirty.value) return
@@ -165,6 +197,9 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload)
 
 // ---- 불러오기 ----
 let initSeq = 0
+onBeforeUnmount(() => {
+  initSeq += 1 // 나간 뒤에 온 응답은 버린다
+})
 
 async function prepareNew(isCurrent) {
   const v = await getMyVerification()
@@ -182,7 +217,8 @@ async function prepareEdit(isCurrent) {
   const r = await getGuideRecruit(props.recruitId)
   if (!isCurrent()) return
   if (!r.editable) {
-    router.replace(detailPath.value)
+    if (left) phase.value = 'blocked' // 나가지 못하고 남았을 때의 안내
+    else toDetail(detailPath.value)
     return
   }
   if (!isActive(r)) {
@@ -199,13 +235,16 @@ async function prepareEdit(isCurrent) {
 async function init() {
   const id = ++initSeq
   const isCurrent = () => id === initSeq
+  left = false
   phase.value = 'loading'
   loadError.value = null
+  stopSave() // 앞 투어의 저장이 이 투어에 섞이지 않게 한다
+  createdPath = ''
+  savedState = null
   recruit.value = null
   form.value = emptyGuideForm()
   clearPhotos()
   submitted.value = false
-  saveError.value = null
   saved.value = false
   try {
     await (isEdit.value ? prepareEdit(isCurrent) : prepareNew(isCurrent))
@@ -261,11 +300,12 @@ watch(() => props.recruitId, init, { immediate: true })
           <label :for="idOf('title')" class="field__label">제목</label>
           <input
             v-bind="fieldAttrs('title', { hint: true })"
-            v-model="form.title"
+            :value="form.title"
             type="text"
             class="input field__input"
             autocomplete="off"
             placeholder="예: 토요일 아침 성곽길 산책"
+            @input="form.title = $event.target.value"
           />
           <p :id="idOf('title-hint')" class="field__hint">{{ textLength(form.title.trim()) }}/{{ TITLE_MAX }}자</p>
           <p v-if="errors.title" :id="idOf('title-error')" class="field__error" role="alert">{{ errors.title }}</p>
@@ -274,10 +314,11 @@ watch(() => props.recruitId, init, { immediate: true })
           <label :for="idOf('description')" class="field__label">소개</label>
           <textarea
             v-bind="fieldAttrs('description', { hint: true })"
-            v-model="form.description"
+            :value="form.description"
             class="input field__input field__input--area"
             rows="8"
             placeholder="어디를 어떻게 걷는지, 준비할 것이 있는지 적어 주세요."
+            @input="form.description = $event.target.value"
           ></textarea>
           <p :id="idOf('description-hint')" class="field__hint">
             {{ textLength(form.description.trim()).toLocaleString('ko-KR') }}/{{ DESCRIPTION_MAX.toLocaleString('ko-KR') }}자
@@ -389,11 +430,24 @@ watch(() => props.recruitId, init, { immediate: true })
       </section>
 
       <div class="save">
-        <ErrorNotice v-if="saveError" :error="saveError" />
+        <SaveFeedback
+          name="투어"
+          :error="saveError"
+          :message="saveMessage"
+          :question="saveQuestion"
+          :path-of="(id) => `/guides/${encodeURIComponent(id)}`"
+          :return-to="saveButton"
+        />
         <p class="save__progress" role="status">{{ progress }}</p>
         <div class="save__actions">
-          <BaseButton type="submit" :loading="saving">{{ isEdit ? '고친 내용 저장' : '투어 열기' }}</BaseButton>
-          <BaseButton variant="ghost" :to="isEdit ? detailPath : '/guides'">취소</BaseButton>
+          <BaseButton ref="saveButton" type="submit" :loading="saving">{{ isEdit ? '고친 내용 저장' : '투어 열기' }}</BaseButton>
+          <BaseButton
+            variant="ghost"
+            :to="isEdit ? detailPath : '/guides'"
+            @click.capture="isEdit && toDetailLink($event, detailPath)"
+          >
+            취소
+          </BaseButton>
         </div>
       </div>
     </form>

@@ -5,6 +5,7 @@ import {
   formatFee,
   formatMeeting,
   isActive,
+  isSavedGuide,
   parseGuideQuery,
   toGuideForm,
   toGuideParams,
@@ -111,4 +112,15 @@ describe('요청 본문', () => {
     expect(same).not.toHaveProperty('regionCode')
     expect(buildGuideRequest({ ...form, meetingAt: '2026-12-25T11:00' }, { recruit: RECRUIT }).meetingAt).toBe('2026-12-25T11:00:00')
   })
+})
+
+it('isSavedGuide: 보낸 내용과 모두 같을 때만 같은 투어다', () => {
+  const body = buildGuideRequest(FORM, { regionCode: '11110', fileIds: ['1'] })
+  const saved = { ...body, meetingAt: '2026-12-25T10:00:00', images: [{ fileId: '1' }], course: null }
+  expect(isSavedGuide(saved, body)).toBe(true)
+  const others = [
+    { description: '다름' }, { meetingAt: '2026-12-25T10:01:00' }, { meetingPlace: '다름' }, { feeAmount: 0 },
+    { maxParticipants: 5 }, { regionCode: '11140' }, { images: [] }, { course: { courseId: '5' } },
+  ]
+  for (const other of others) expect(isSavedGuide({ ...saved, ...other }, body)).toBe(false)
 })

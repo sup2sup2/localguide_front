@@ -1,6 +1,6 @@
 <script setup>
 // 투어 카드를 가득 채우는 사진 보기. 이전·다음으로 넘기고, 돌아가기나 Esc로 투어 정보로 돌아간다.
-// 부모 카드가 position: relative여야 하고, <Transition name="viewer">로 감싸면 작은 사진 자리에서 펼쳐지고 그 자리로 돌아간다.
+// 부모 카드가 position: relative여야 한다. 작은 사진 자리에서 펼쳐지고 돌아가는 움직임은 photoZoom.js가 아래의 창, 사진, 버튼 칸을 움직여 만든다.
 import { computed, onMounted, ref } from 'vue'
 import GuidePhoto from './GuidePhoto.vue'
 
@@ -21,7 +21,9 @@ const at = ref(0)
 const seen = ref(new Set([0]))
 const total = computed(() => props.images.length)
 
-onMounted(() => backButton.value?.focus())
+onMounted(() => {
+  backButton.value?.focus({ preventScroll: true })
+})
 
 function go(delta) {
   if (total.value < 2) return
@@ -39,80 +41,94 @@ function go(delta) {
     @keydown.left.prevent="go(-1)"
     @keydown.right.prevent="go(1)"
   >
-    <template v-for="(image, i) in images" :key="image.fileId">
-      <GuidePhoto
-        v-if="seen.has(i)"
-        v-show="i === at"
-        class="viewer__photo"
-        :file-id="image.fileId"
-        :loaded-url="i === 0 ? firstUrl : ''"
-        :alt="total > 1 ? `${title} 사진 ${i + 1}` : `${title} 사진`"
-      />
-    </template>
+    <!-- 사진이 놓이는 자리. 카드가 길면 카드의 위쪽이다 -->
+    <div class="viewer__stage" aria-hidden="true"></div>
+    <div class="viewer__window">
+      <div class="viewer__photos">
+        <template v-for="(image, i) in images" :key="image.fileId">
+          <GuidePhoto
+            v-if="seen.has(i)"
+            v-show="i === at"
+            class="viewer__photo"
+            :file-id="image.fileId"
+            :loaded-url="i === 0 ? firstUrl : ''"
+            :alt="total > 1 ? `${title} 사진 ${i + 1}` : `${title} 사진`"
+          />
+        </template>
+      </div>
+    </div>
 
-    <button ref="backButton" type="button" class="viewer__back" @click="emit('close')">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7" /></svg>
-      돌아가기
-    </button>
-    <template v-if="total > 1">
-      <button type="button" class="viewer__move viewer__move--prev" aria-label="이전 사진" @click="go(-1)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+    <div class="viewer__controls">
+      <button ref="backButton" type="button" class="viewer__back" @click="emit('close')">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7" /></svg>
+        돌아가기
       </button>
-      <button type="button" class="viewer__move viewer__move--next" aria-label="다음 사진" @click="go(1)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
-      </button>
-      <p class="viewer__count" role="status"><span class="sr-only">사진 </span>{{ at + 1 }} / {{ total }}</p>
-    </template>
+      <template v-if="total > 1">
+        <button type="button" class="viewer__move viewer__move--prev" aria-label="이전 사진" @click="go(-1)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <button type="button" class="viewer__move viewer__move--next" aria-label="다음 사진" @click="go(1)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+        </button>
+        <p class="viewer__count" role="status"><span class="sr-only">사진 </span>{{ at + 1 }} / {{ total }}</p>
+      </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .viewer {
-  /* 카드 오른쪽 위에 있는 작은 사진(GuideCard의 guide-card__photo)의 크기 */
-  --thumb: 96px;
+  /* 사진이 놓이는 높이. 제목이 길어 카드가 화면보다 길어도 사진은 누른 자리 가까이에서 한눈에 보인다 */
+  --stage: min(100%, 120cqi, 85vh);
+  --stage: min(100%, 120cqi, 85svh);
   position: absolute;
   inset: 0;
   z-index: 2;
+}
+
+.viewer__window {
+  position: absolute;
+  inset: 0;
   border-radius: calc(var(--r-lg) - 1px);
   overflow: hidden;
+  transform-origin: 0 0;
+}
+
+/* 사진과 흐린 배경을 한 번 그려 두고 움직인다. 바탕색을 창에 두면 모서리가 변할 때마다 창을 다시 그리므로 여기에 둔다 */
+.viewer__photos {
+  position: absolute;
+  inset: 0;
   background: var(--c-tint-local);
+  transform-origin: 0 0;
+  will-change: transform;
 }
 
-/* 오른쪽 위 작은 사진에서 카드 전체로 펼쳐지고, 돌아갈 때는 그 자리로 줄어든다 */
-.viewer-enter-active {
-  animation: viewer-open 0.28s ease-out;
-}
-
-.viewer-leave-active {
+/* 버튼 사이의 빈 곳은 아래 사진 칸(다시 불러오기)이 눌리게 한다 */
+.viewer__controls {
+  position: absolute;
+  inset: 0;
   pointer-events: none;
-  animation: viewer-open 0.28s ease-out reverse forwards;
 }
 
-@keyframes viewer-open {
-  from {
-    clip-path: inset(20px 20px calc(100% - 20px - var(--thumb)) calc(100% - 20px - var(--thumb)) round var(--r-md));
-  }
-  to {
-    clip-path: inset(0 round var(--r-lg));
-  }
-}
-
-@media (max-width: 640px) {
-  .viewer {
-    --thumb: 88px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .viewer-enter-active,
-  .viewer-leave-active {
-    animation: none;
-  }
+.viewer__controls > button {
+  pointer-events: auto;
 }
 
 .viewer__photo {
   position: absolute;
   inset: 0;
+}
+
+.viewer__stage {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--stage);
+  scroll-margin-block: 12px;
+}
+
+.viewer__photo :deep(.tour-photo__img),
+.viewer__photo :deep(.tour-photo__state) {
+  height: var(--stage);
 }
 
 .viewer__back,
@@ -142,7 +158,7 @@ function go(delta) {
 }
 
 .viewer__move {
-  top: 50%;
+  top: calc(var(--stage) / 2);
   width: var(--tap);
   margin-top: calc(var(--tap) / -2);
   padding: 0;
@@ -172,7 +188,8 @@ function go(delta) {
 .viewer__count {
   position: absolute;
   right: 12px;
-  bottom: 12px;
+  top: calc(var(--stage) - 12px);
+  transform: translateY(-100%);
   padding: 2px 10px;
   border-radius: var(--r-pill);
   background: rgb(34 48 43 / 0.8);

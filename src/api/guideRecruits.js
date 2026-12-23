@@ -55,10 +55,11 @@ const applicationPath = (applicationId) => `/guide-applications/${encodeURICompo
 /**
  * 모집 글 목록(공개, 최신순).
  * @param {{regionCode?: string, status?: RecruitStatus|'', page?: number, size?: number}} [params] regionCode는 시/도 2자리나 시/군/구 5자리
+ * @param {{signal?: AbortSignal}} [options]
  * @returns {Promise<{content: RecruitItem[], page: number, size: number, totalElements: number, totalPages: number}>}
  */
-export function getGuideRecruits(params = {}) {
-  return http.get('/guide-recruits', { params: compactParams(params) })
+export function getGuideRecruits(params = {}, { signal } = {}) {
+  return http.get('/guide-recruits', { params: compactParams(params), signal })
 }
 
 /** 상세(공개). 숨김 글은 쓴 사람이 아니면 404. @returns {Promise<RecruitItem & GuideRecruit>} */

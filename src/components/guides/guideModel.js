@@ -1,6 +1,7 @@
 // 동네 투어(백엔드 이름은 guide-recruits, 기획서 이름은 가이드 모집) 화면에서 쓰는 순수 함수와 제한 값. 제한은 백엔드 GuideRecruitService·GuideApplicationService와 같다.
 import { textLength } from '@/components/courses/courseModel'
-import { formatDate, formatTime, parseLocalDateTime, toLocalIsoString } from '@/utils/format'
+import { sameFiles } from '@/components/posts/postModel'
+import { formatDate, formatTime, parseLocalDateTime, seoulNow, toLocalIsoString } from '@/utils/format'
 
 export const TITLE_MAX = 150
 export const DESCRIPTION_MAX = 10000
@@ -36,7 +37,7 @@ export function formatFee(amount) {
 }
 
 /** 투어가 이미 시작했는지. 이때부터 수정·승인·거절·투어 취소를 할 수 없다. */
-export function hasStarted(recruit, now = new Date()) {
+export function hasStarted(recruit, now = seoulNow()) {
   const at = parseLocalDateTime(recruit?.meetingAt)
   return !!at && at.getTime() <= now.getTime()
 }
@@ -46,7 +47,7 @@ export function isFull(recruit) {
 }
 
 /** 취소하지 않았고 투어 전인지(마감한 글 포함). 수정·승인·거절·투어 취소·신청 취소를 할 수 있는 때다. */
-export function isActive(recruit, now = new Date()) {
+export function isActive(recruit, now = seoulNow()) {
   return recruit.status !== 'CANCELED' && !hasStarted(recruit, now)
 }
 
@@ -112,7 +113,7 @@ function sameMeeting(form, recruit) {
 }
 
 /** 고를 수 있는 가장 늦은 투어 일시 */
-export function latestMeeting(now = new Date()) {
+export function latestMeeting(now = seoulNow()) {
   const latest = new Date(now)
   latest.setFullYear(latest.getFullYear() + MEETING_YEARS_MAX)
   return latest
@@ -134,7 +135,7 @@ function textProblem(value, max, label, particle) {
  * @param {ReturnType<typeof emptyGuideForm>} form
  * @param {{recruit?: object|null, now?: Date}} [options] recruit는 고치는 글(새 글이면 없음)
  */
-export function validateGuide(form, { recruit = null, now = new Date() } = {}) {
+export function validateGuide(form, { recruit = null, now = seoulNow() } = {}) {
   const errors = {}
   const put = (name, problem) => {
     if (problem) errors[name] = problem
@@ -180,4 +181,26 @@ export function buildGuideRequest(form, { regionCode, recruit = null, fileIds = 
     feeAmount: form.feeAmount,
     fileIds,
   }
+}
+
+/** 목록 한 건(또는 상세)의 값이 이 등록 요청과 같은지. 소개와 코스는 목록에 없어 isSavedGuide가 본다. */
+export function isSimilarGuide(item, body) {
+  return (
+    item.regionCode === body.regionCode &&
+    item.title === body.title &&
+    toLocalIsoString(parseLocalDateTime(item.meetingAt)) === body.meetingAt &&
+    item.meetingPlace === body.meetingPlace &&
+    item.maxParticipants === body.maxParticipants &&
+    item.feeAmount === body.feeAmount &&
+    sameFiles(item.images, body.fileIds)
+  )
+}
+
+/** 저장된 투어(상세)가 이 등록 요청으로 만든 것과 같은 내용인지 */
+export function isSavedGuide(recruit, body) {
+  return (
+    isSimilarGuide(recruit, body) &&
+    recruit.description === body.description &&
+    (recruit.course?.courseId ?? null) === body.courseId
+  )
 }
