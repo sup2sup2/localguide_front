@@ -92,6 +92,24 @@ export function buildPostRequest(form, { fileIds = [], regionCode } = {}) {
   return body
 }
 
+/** 저장된 글(상세)이 이 등록 요청으로 만든 것과 같은 내용인지. 사진은 번호와 순서까지 같아야 한다. */
+export function isSavedPost(post, body) {
+  if (post.postType !== body.postType || post.regionCode !== body.regionCode) return false
+  if (post.title !== body.title || post.content !== body.content) return false
+  if (body.postType === 'COURSE') return post.course?.courseId === body.courseId
+  return (
+    post.contentTypeId === body.contentTypeId &&
+    post.place?.sourceType === body.place.sourceType &&
+    post.place.externalPlaceId === body.place.externalPlaceId &&
+    sameFiles(post.images, body.fileIds)
+  )
+}
+
+/** 저장된 사진이 보낸 사진 번호와 순서까지 같은지 */
+export function sameFiles(images, fileIds = []) {
+  return JSON.stringify((images || []).map((i) => i.fileId)) === JSON.stringify(fileIds)
+}
+
 /** 댓글과 답글을 모두 센 수 */
 export function countComments(comments) {
   return (comments || []).reduce((sum, c) => sum + 1 + (c.replies?.length || 0), 0)

@@ -1,9 +1,12 @@
 <script setup>
 // 추천 글의 댓글과 1단계 답글. 보기는 누구나, 쓰기는 회원, 지우기는 쓴 사람만 할 수 있다.
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { isCommitUnknown, messageOf } from '@/api/errors'
+import { ApiError } from '@/api/http'
 import { createComment, deleteComment, getComments } from '@/api/localPosts'
 import { useAuthStore } from '@/stores/auth'
+import { useLeaveDraft, useMemberForm } from '@/components/auth/useSignedOutDraft'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
@@ -20,6 +23,7 @@ const props = defineProps({
 const auth = useAuthStore()
 const route = useRoute()
 const heading = ref(null)
+const orphanId = `reply-orphan-${useId()}`
 
 const loader = useLoader(() => getComments(props.postId))
 const comments = computed(() => (Array.isArray(loader.data.value) ? loader.data.value : []))
@@ -29,7 +33,9 @@ const loginTo = computed(() => ({ path: '/login', query: { redirect: route.fullP
 
 // 결과 알림(role=status)
 const announcement = ref('')
-function say(message) {
+/** @param {string} userId 요청을 보낸 회원. 그사이 로그아웃했으면 알리지 않는다 */
+function say(message, userId) {
+  if (auth.user?.userId !== userId) return
   announcement.value = ''
   nextTick(() => {
     announcement.value = message
@@ -40,29 +46,122 @@ function say(message) {
 /** 답글을 쓰고 있는 댓글 ID */
 const replyingTo = ref(null)
 const replyButtons = new Map()
+const draft = ref('')
+const replyDraft = ref('')
+const showForm = useMemberForm(() => draft.value)
+const showReplyForm = useMemberForm(() => replyDraft.value)
+useLeaveDraft(() => !auth.isLoggedIn && !!(draft.value.trim() || (replyingTo.value && replyDraft.value.trim())))
 
 function setReplyButton(id, button) {
   if (button) replyButtons.set(id, button)
   else replyButtons.delete(id)
 }
 
+function openReply(id) {
+  replyDraft.value = ''
+  replyingTo.value = id
+}
+
+/** 답글을 달던 댓글이 목록에서 없어졌는지. 답글 칸은 그 댓글 아래에 있어 함께 사라지므로 쓰던 글을 따로 보인다 */
+const orphanReply = computed(
+  () =>
+    loaded.value &&
+    !!replyingTo.value &&
+    !!replyDraft.value.trim() &&
+    !comments.value.some((c) => c.commentId === replyingTo.value),
+)
+
 async function closeReply(id) {
   replyingTo.value = null
+  replyDraft.value = ''
   await nextTick()
-  replyButtons.get(id)?.$el?.focus()
+  ;(replyButtons.get(id)?.$el || heading.value)?.focus() // 로그아웃된 상태면 답글 버튼이 없다
+}
+
+/**
+ * 결과를 모르는 등록(응답 끊김, 시간 초과). 답글을 달던 댓글 ID별로 두고, 새 댓글은 ''이다.
+ * before는 처음 보내기 전에 있던 댓글 ID. 목록을 읽지 못한 채 보냈으면 null이다
+ * @type {Map<string, {sent: string[], before: Set<string>|null}>}
+ */
+const unsure = new Map()
+/** 이 화면에서 남긴 댓글. 남긴 뒤 목록을 다시 읽지 못했으면 목록에 없다 */
+const written = []
+const idsOf = (list) =>
+  new Set([...written, ...list.flatMap((c) => [c.commentId, ...(c.replies || []).map((r) => r.commentId)])])
+
+/** 다시 보낼지 묻는 창 @type {import('vue').ShallowRef<{same: boolean, answer: (again: boolean) => void}|null>} */
+const question = shallowRef(null)
+function askAgain(same) {
+  question.value?.answer(false)
+  return new Promise((resolve) => {
+    question.value = {
+      same,
+      answer: (again) => {
+        question.value = null
+        resolve(again)
+      },
+    }
+  })
+}
+onBeforeUnmount(() => question.value?.answer(false))
+
+/** 앞에서 보낸 것이 저장됐는지 목록을 다시 읽어 확인한다. @returns {Promise<boolean>} 이 글이 이미 저장됐는지 */
+async function alreadySaved(last, content, parentCommentId) {
+  const userId = auth.user?.userId
+  let list
+  try {
+    list = await getComments(props.postId)
+  } catch (e) {
+    if (e && e.status !== 401) e.notice = `앞에서 보낸 것이 저장됐는지 확인하지 못했어요. ${messageOf(e)}`
+    throw e
+  }
+  if (auth.user?.userId !== userId) throw new ApiError(401, 'UNAUTHORIZED')
+  loader.data.value = list
+  const parent = list.find((c) => c.commentId === parentCommentId)
+  if (parentCommentId && !parent) throw new ApiError(404, 'NOT_FOUND')
+  const mine = (parent ? parent.replies || [] : list).filter(
+    (c) => c.deletable && !last.before?.has(c.commentId) && last.sent.includes(c.content),
+  )
+  if (mine.length && last.before) {
+    unsure.delete(parentCommentId || '')
+    if (mine.some((c) => c.content === content)) return true
+    throw new ApiError(0, 'COMMENT_SAVED_BEFORE')
+  }
+  const again = await askAgain(mine.length > 0)
+  if (!again) throw new ApiError(0, 'OUTCOME_UNKNOWN')
+  return false
+}
+
+/** 댓글을 보낸다. 앞에서 보낸 결과를 모르면 먼저 확인해 같은 댓글을 두 번 남기지 않는다. */
+async function post(content, parentCommentId) {
+  const key = parentCommentId || ''
+  const last = unsure.get(key)
+  if (last && (await alreadySaved(last, content, parentCommentId))) return
+  const before = last ? last.before : loaded.value ? idsOf(comments.value) : null
+  const online = navigator.onLine !== false // 인터넷이 끊긴 채 보낸 요청은 서버에 닿지 않는다
+  try {
+    const created = await createComment(props.postId, parentCommentId ? { content, parentCommentId } : { content })
+    written.push(created?.commentId)
+  } catch (e) {
+    if (!online || !isCommitUnknown(e)) throw e
+    unsure.set(key, { sent: [...(last?.sent || []), content], before })
+    throw new ApiError(e.status, 'OUTCOME_UNKNOWN', '', e)
+  }
+  unsure.delete(key)
+  await loader.load()
 }
 
 async function addComment(content) {
-  await createComment(props.postId, { content })
-  await loader.load()
-  say('댓글을 남겼어요.')
+  const userId = auth.user?.userId
+  await post(content)
+  say('댓글을 남겼어요.', userId)
 }
 
 async function addReply(parentCommentId, content) {
-  await createComment(props.postId, { content, parentCommentId })
-  await loader.load()
+  const userId = auth.user?.userId
+  await post(content, parentCommentId)
   await closeReply(parentCommentId)
-  say('답글을 남겼어요.')
+  say('답글을 남겼어요.', userId)
 }
 
 // ---- 지우기 ----
@@ -84,15 +183,21 @@ function askDelete(comment) {
 async function onDelete() {
   if (deleting.value) return
   deleting.value = true
+  const userId = auth.user?.userId
   try {
-    await deleteComment(target.value.commentId)
+    try {
+      await deleteComment(target.value.commentId)
+    } catch (e) {
+      if (e?.status !== 404) throw e // 없으면 이미 지워진 것이다(응답을 놓쳤거나 다른 창에서 지움)
+    }
     await loader.load()
     confirmOpen.value = false
-    say('지웠어요.')
+    say('지웠어요.', userId)
     // 눌렀던 "지우기" 버튼이 사라졌으므로 제목으로 포커스를 옮긴다
     await nextTick()
     heading.value?.focus()
   } catch (e) {
+    if (auth.user?.userId !== userId && e?.status !== 401) return // 앞 회원의 오류다. 401은 로그인이 풀린 이유라 남긴다
     confirmOpen.value = false
     deleteError.value = e
   } finally {
@@ -100,7 +205,21 @@ async function onDelete() {
   }
 }
 
-onMounted(loader.load)
+// 로그아웃하면 앞 회원의 알림, 오류, 확인 창을 치운다. 쓰던 댓글과 답글은 남긴다.
+// 세션이 끝나며 실패한 요청의 오류는 토큰을 비운 뒤에 오므로, 바로(sync) 비워야 그 이유가 지워지지 않는다.
+watch(
+  () => auth.user?.userId,
+  () => {
+    announcement.value = ''
+    deleteError.value = null
+    confirmOpen.value = false
+    question.value?.answer(false)
+  },
+  { flush: 'sync' },
+)
+
+// 지울 수 있는지, 숨긴 댓글이 보이는지는 보는 사람에 따라 다르므로 로그인·로그아웃하면 다시 읽는다
+watch(() => auth.user?.userId, loader.load, { immediate: true })
 </script>
 
 <template>
@@ -133,12 +252,12 @@ onMounted(loader.load)
               variant="ghost"
               size="sm"
               :aria-label="`${c.nickname}님 댓글에 답글 쓰기`"
-              @click="replyingTo = c.commentId"
+              @click="openReply(c.commentId)"
             >
               답글
             </BaseButton>
             <BaseButton
-              v-if="c.deletable"
+              v-if="auth.isLoggedIn && c.deletable"
               variant="ghost"
               size="sm"
               :aria-label="`${c.nickname}님 댓글 지우기`"
@@ -154,7 +273,7 @@ onMounted(loader.load)
             <CommentItem :comment="r">
               <template #actions>
                 <BaseButton
-                  v-if="r.deletable"
+                  v-if="auth.isLoggedIn && r.deletable"
                   variant="ghost"
                   size="sm"
                   :aria-label="`${r.nickname}님 답글 지우기`"
@@ -168,7 +287,8 @@ onMounted(loader.load)
         </ul>
 
         <CommentForm
-          v-if="auth.isLoggedIn && replyingTo === c.commentId"
+          v-if="showReplyForm && replyingTo === c.commentId"
+          v-model="replyDraft"
           class="comments__reply-form"
           :label="`${c.nickname}님에게 답글 쓰기`"
           submit-label="답글 남기기"
@@ -180,8 +300,17 @@ onMounted(loader.load)
       </li>
     </ul>
 
+    <div v-if="orphanReply" class="comments__orphan">
+      <p :id="orphanId" role="status">
+        답글을 달던 댓글이 지워졌거나 볼 수 없게 됐어요. 쓰던 글이 필요하면 복사해 두세요.
+      </p>
+      <textarea class="input comments__orphan-text" rows="3" readonly :value="replyDraft" :aria-labelledby="orphanId"></textarea>
+      <BaseButton variant="secondary" size="sm" @click="closeReply(replyingTo)">닫기</BaseButton>
+    </div>
+
     <CommentForm
-      v-if="auth.isLoggedIn"
+      v-if="showForm"
+      v-model="draft"
       class="comments__form"
       label="댓글 쓰기"
       submit-label="댓글 남기기"
@@ -197,6 +326,18 @@ onMounted(loader.load)
       danger
       :loading="deleting"
       @confirm="onDelete"
+    />
+    <ConfirmDialog
+      :open="!!question"
+      title="다시 보낼까요?"
+      :message="
+        question?.same
+          ? '내용이 같은 내 글이 이미 있어요. 앞에서 보낸 것이 저장된 것일 수 있으니 목록에서 확인해 주세요. 다시 보내면 같은 글이 두 개가 될 수 있어요.'
+          : '아직 저장된 글이 보이지 않아요. 앞에서 보낸 것이 늦게 저장될 수 있어, 다시 보내면 같은 글이 두 개가 될 수 있어요.'
+      "
+      confirm-label="다시 보내기"
+      @cancel="question?.answer(false)"
+      @confirm="question?.answer(true)"
     />
     <p class="sr-only" role="status">{{ announcement }}</p>
   </section>
@@ -248,6 +389,22 @@ onMounted(loader.load)
 
 .comments__reply-form {
   margin: 12px 0 0 24px;
+}
+
+.comments__orphan {
+  margin-top: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  border-radius: var(--r-md);
+  background: var(--c-tag-local-bg);
+}
+
+.comments__orphan-text {
+  width: 100%;
+  padding: 12px 14px;
 }
 
 .comments__form {

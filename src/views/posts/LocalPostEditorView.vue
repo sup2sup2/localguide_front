@@ -3,17 +3,19 @@
 // - 쓰기는 유효한 현지인 인증이 있어야 하고, 인증한 동네의 글만 쓸 수 있다.
 // - 고칠 때는 동네와 종류(장소·코스)를 바꿀 수 없다. 인증이 만료돼도 내 글은 고칠 수 있다.
 // - 새 사진은 저장을 누르면 올린다. 저장이 실패해 다시 눌러도 이미 올린 사진은 다시 올리지 않는다.
+// - 올리는 중에 나가면 저장을 멈춘다(usePhotoSave.js).
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
-import { uploadFile } from '@/api/files'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { ApiError } from '@/api/http'
 import { createLocalPost, getLocalPost, updateLocalPost } from '@/api/localPosts'
-import { getMyCourses } from '@/api/users'
+import { getMyCourses, getMyPosts } from '@/api/users'
 import { getMyVerification } from '@/api/verification'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ChipGroup from '@/components/common/ChipGroup.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import { useBackToDetail } from '@/components/contents/backToList'
 import PlaceSearchPanel from '@/components/courses/PlaceSearchPanel.vue'
 import { textLength } from '@/components/courses/courseModel'
 import MapView from '@/components/map/MapView.vue'
@@ -26,9 +28,12 @@ import {
   POST_TYPE_OPTIONS,
   TITLE_MAX,
   buildPostRequest,
+  isSavedPost,
   toPostPlace,
   validatePost,
 } from '@/components/posts/postModel'
+import SaveFeedback from '@/components/posts/SaveFeedback.vue'
+import { usePhotoSave } from '@/components/posts/usePhotoSave'
 
 const PLACE_TARGETS = [{ value: 'place', label: '고르기' }]
 
@@ -36,7 +41,7 @@ const props = defineProps({
   postId: { type: String, default: null },
 })
 
-const router = useRouter()
+const { toDetail, toDetailLink, isMoving } = useBackToDetail()
 const uid = useId()
 const idOf = (name) => `post-${name}-${uid}`
 
@@ -44,6 +49,7 @@ const isEdit = computed(() => !!props.postId)
 const detailPath = computed(() => `/posts/${encodeURIComponent(props.postId)}`)
 
 // ---- 입력 ----
+// 글자 수를 세는 칸은 v-model 대신 :value와 @input으로 잇는다. v-model은 한글을 조합하는 동안 값을 늦게 받는다.
 const emptyForm = () => ({ postType: 'PLACE', title: '', content: '', contentTypeId: '', place: null, courseId: '' })
 const form = ref(emptyForm())
 const photos = ref([])
@@ -101,10 +107,30 @@ function onPick(place) {
 
 // ---- 저장 ----
 const submitted = ref(false)
-const saving = ref(false)
-const progress = ref('')
-const saveError = ref(null)
+const {
+  saving,
+  progress,
+  error: saveError,
+  message: saveMessage,
+  question: saveQuestion,
+  save: runSave,
+  stop: stopSave,
+  confirmLeave,
+} = usePhotoSave('LOCAL_POST')
+const saveButton = ref(null)
+/** 응답을 받지 못한 새 노트를 내 글에서 찾는 방법 */
+const savedKind = {
+  list: getMyPosts,
+  detail: getLocalPost,
+  idOf: (post) => post.postId,
+  similar: (row, body) => row.title === body.title,
+  matches: isSavedPost,
+}
 const saved = ref(false)
+/** 새 글을 등록했는데 상세로 옮기지 못했을 때, 다시 눌러 또 등록하지 않게 한다 */
+let createdPath = ''
+/** 마지막으로 저장한 내용(currentState). 저장하고 상세로 옮기지 못했을 때, 바뀐 것이 없으면 또 저장하지 않는다 */
+let savedState = null
 const errors = computed(() => (submitted.value ? validatePost(form.value) : {}))
 const titleField = ref(null)
 const contentField = ref(null)
@@ -127,18 +153,22 @@ async function focusFirstError(errs) {
   else contentField.value?.focus()
 }
 
-async function uploadPhotos() {
-  const waiting = photos.value.filter((p) => !p.fileId)
-  for (const [i, photo] of waiting.entries()) {
-    progress.value = `사진을 올리고 있어요. ${i + 1}/${waiting.length}`
-    photo.fileId = (await uploadFile(photo.file, 'LOCAL_POST')).fileId
+/** 앞에서 보내 이미 저장된 노트를 지금 내용으로 고친다. 서버는 추천 종류를 바꾸면 400으로 거절한다. */
+async function updateSaved(id, body, post) {
+  try {
+    return await updateLocalPost(id, body)
+  } catch (e) {
+    if (e?.status === 400 && post.postType !== body.postType) throw new ApiError(400, 'SAVED_POST_TYPE', '', e)
+    throw e
   }
-  progress.value = ''
-  return photos.value.map((p) => p.fileId)
 }
 
 async function save() {
-  if (saving.value) return
+  if (saving.value || isMoving()) return
+  if (createdPath || savedState === currentState.value) {
+    toDetail(createdPath || detailPath.value)
+    return
+  }
   submitted.value = true
   saveError.value = null
   const errs = validatePost(form.value)
@@ -146,24 +176,28 @@ async function save() {
     focusFirstError(errs)
     return
   }
-  saving.value = true
-  try {
-    const fileIds = isCourse.value ? [] : await uploadPhotos()
-    let { postId } = props
-    if (isEdit.value) {
-      await updateLocalPost(postId, buildPostRequest(form.value, { fileIds }))
-    } else {
-      const body = buildPostRequest(form.value, { fileIds, regionCode: region.value.code })
-      postId = (await createLocalPost(body)).postId
-    }
-    saved.value = true
-    router.replace(`/posts/${encodeURIComponent(postId)}`)
-  } catch (e) {
-    saveError.value = e
-  } finally {
-    saving.value = false
-    progress.value = ''
-  }
+  const { postId } = props
+  const sent = currentState.value
+  await runSave({
+    photos: isCourse.value ? [] : photos.value,
+    ...(postId
+      ? { send: (fileIds) => updateLocalPost(postId, buildPostRequest(form.value, { fileIds })) }
+      : {
+          create: {
+            body: (fileIds) => buildPostRequest(form.value, { fileIds, regionCode: region.value.code }),
+            post: createLocalPost,
+            put: updateSaved,
+            kind: savedKind,
+          },
+        }),
+    done: (post, leaving) => {
+      const path = `/posts/${encodeURIComponent(postId || post.postId)}`
+      saved.value = true
+      if (postId) savedState = sent
+      else createdPath = path
+      if (!leaving) toDetail(path)
+    },
+  })
 }
 
 // ---- 저장하지 않은 변경 ----
@@ -171,12 +205,14 @@ const snapshot = ref('')
 const currentState = computed(() => JSON.stringify([form.value, photos.value.map((p) => p.key)]))
 const dirty = computed(() => phase.value === 'ready' && !saved.value && currentState.value !== snapshot.value)
 
-function confirmLeave() {
-  return !dirty.value || window.confirm('저장하지 않은 변경이 있어요. 이 화면을 나갈까요?')
-}
-
-onBeforeRouteLeave(confirmLeave)
-onBeforeRouteUpdate((to, from) => to.path === from.path || confirmLeave())
+/** 나가기로 했는지. 다음 화면을 받는 동안 늦게 온 응답이 상세로 데려가지 않게 한다 */
+let left = false
+onBeforeRouteLeave(() => {
+  if (!confirmLeave(dirty.value)) return false
+  left = true
+  return true
+})
+onBeforeRouteUpdate((to, from) => to.path === from.path || confirmLeave(dirty.value))
 
 function onBeforeUnload(e) {
   if (!dirty.value) return
@@ -191,6 +227,9 @@ onBeforeUnmount(() => {
 
 // ---- 불러오기 ----
 let initSeq = 0
+onBeforeUnmount(() => {
+  initSeq += 1 // 나간 뒤에 온 응답은 버린다
+})
 
 async function prepareNew(isCurrent) {
   const v = await getMyVerification()
@@ -209,7 +248,8 @@ async function prepareEdit(isCurrent) {
   const post = await getLocalPost(props.postId)
   if (!isCurrent()) return
   if (!post.editable) {
-    router.replace(detailPath.value)
+    if (left) phase.value = 'blocked' // 나가지 못하고 남았을 때의 안내
+    else toDetail(detailPath.value)
     return
   }
   form.value = {
@@ -228,13 +268,16 @@ async function prepareEdit(isCurrent) {
 async function init() {
   const id = ++initSeq
   const isCurrent = () => id === initSeq
+  left = false
   phase.value = 'loading'
   loadError.value = null
+  stopSave() // 앞 글의 저장이 이 글에 섞이지 않게 한다
+  createdPath = ''
+  savedState = null
   form.value = emptyForm()
   clearPhotos()
   searching.value = false
   submitted.value = false
-  saveError.value = null
   saved.value = false
   try {
     await (isEdit.value ? prepareEdit(isCurrent) : prepareNew(isCurrent))
@@ -253,7 +296,7 @@ watch(() => props.postId, init, { immediate: true })
   <div class="container page editor">
     <PageHeader
       :title="isEdit ? '노트 고치기' : '노트 쓰기'"
-      description="직접 가 본 우리 동네의 장소나 산책 코스를 소개해 주세요."
+      description="직접 가 본 우리 동네의 장소나 마실 코스를 소개해 주세요."
     />
 
     <div v-if="phase === 'loading'" class="editor__state" aria-busy="true">
@@ -376,13 +419,14 @@ watch(() => props.postId, init, { immediate: true })
           <input
             :id="idOf('title')"
             ref="titleField"
-            v-model="form.title"
+            :value="form.title"
             type="text"
             class="input field__input"
             autocomplete="off"
             placeholder="예: 해 질 녘에 걷기 좋은 성곽길"
             :aria-invalid="errors.title ? 'true' : undefined"
             :aria-describedby="describedBy('title', true)"
+            @input="form.title = $event.target.value"
           />
           <p :id="idOf('title-hint')" class="field__hint">{{ titleLength }}/{{ TITLE_MAX }}자</p>
           <p v-if="errors.title" :id="idOf('title-error')" class="field__error" role="alert">{{ errors.title }}</p>
@@ -392,12 +436,13 @@ watch(() => props.postId, init, { immediate: true })
           <textarea
             :id="idOf('content')"
             ref="contentField"
-            v-model="form.content"
+            :value="form.content"
             class="input field__input field__input--area"
             rows="10"
             placeholder="언제 가면 좋은지, 무엇이 좋았는지 적어 주세요."
             :aria-invalid="errors.content ? 'true' : undefined"
             :aria-describedby="describedBy('content', true)"
+            @input="form.content = $event.target.value"
           ></textarea>
           <p :id="idOf('content-hint')" class="field__hint">
             {{ contentLength.toLocaleString('ko-KR') }}/{{ CONTENT_MAX.toLocaleString('ko-KR') }}자
@@ -413,11 +458,24 @@ watch(() => props.postId, init, { immediate: true })
       </section>
 
       <div class="save">
-        <ErrorNotice v-if="saveError" :error="saveError" />
+        <SaveFeedback
+          name="노트"
+          :error="saveError"
+          :message="saveMessage"
+          :question="saveQuestion"
+          :path-of="(id) => `/posts/${encodeURIComponent(id)}`"
+          :return-to="saveButton"
+        />
         <p class="save__progress" role="status">{{ progress }}</p>
         <div class="save__actions">
-          <BaseButton :loading="saving" @click="save">{{ isEdit ? '고친 내용 저장' : '노트 올리기' }}</BaseButton>
-          <BaseButton variant="ghost" :to="isEdit ? detailPath : '/me'">취소</BaseButton>
+          <BaseButton ref="saveButton" :loading="saving" @click="save">{{ isEdit ? '고친 내용 저장' : '노트 올리기' }}</BaseButton>
+          <BaseButton
+            variant="ghost"
+            :to="isEdit ? detailPath : '/me'"
+            @click.capture="isEdit && toDetailLink($event, detailPath)"
+          >
+            취소
+          </BaseButton>
         </div>
       </div>
     </div>

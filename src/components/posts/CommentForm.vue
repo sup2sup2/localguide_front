@@ -1,9 +1,12 @@
 <script setup>
 // 댓글·답글 입력. 보내기는 부모가 준 submit이 하고, 성공하면 입력을 비운다.
-import { computed, onMounted, ref, useId } from 'vue'
+// 쓰는 중에 로그아웃되면 글을 남긴 채 보내기를 막고 안내한다. 글(v-model)은 부모가 가진다.
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import { textLength } from '@/components/courses/courseModel'
+import SignedOutNotice from '@/components/auth/SignedOutNotice.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
+import { useAuthStore } from '@/stores/auth'
 import { COMMENT_MAX } from './postModel'
 
 const props = defineProps({
@@ -19,12 +22,16 @@ const props = defineProps({
 
 defineEmits(['cancel'])
 
+const auth = useAuthStore()
+// 입력칸은 v-model 대신 :value와 @input으로 잇는다. v-model은 한글을 조합하는 동안 글자 수를 늦게 센다.
+const content = defineModel({ type: String, required: true })
+
 const uid = useId()
 const ids = { field: `comment-${uid}`, hint: `comment-hint-${uid}`, problem: `comment-problem-${uid}` }
 const maxText = COMMENT_MAX.toLocaleString('ko-KR')
 
 const field = ref(null)
-const content = ref('')
+const submitButton = ref(null)
 const submitted = ref(false)
 const error = ref(null)
 const sending = ref(false)
@@ -36,8 +43,18 @@ const problem = computed(() => {
   return length.value > COMMENT_MAX ? `${maxText}자까지 쓸 수 있어요.` : ''
 })
 
+// 로그아웃하거나 다시 로그인하면 앞의 오류를 치운다. 쓰던 글은 남긴다.
+// 세션이 끝나며 실패한 요청의 오류는 토큰을 비운 뒤에 오므로, 바로(sync) 비워야 그 이유가 지워지지 않는다.
+watch(
+  () => auth.user?.userId,
+  () => {
+    error.value = null
+  },
+  { flush: 'sync' },
+)
+
 async function onSubmit() {
-  if (sending.value) return
+  if (sending.value || !auth.isLoggedIn) return
   error.value = null
   submitted.value = true
   if (problem.value) {
@@ -54,6 +71,10 @@ async function onSubmit() {
   } finally {
     sending.value = false
   }
+  if (!error.value) return
+  // 보내는 동안 버튼이 꺼져 포커스가 빠졌으면 돌려준다
+  await nextTick()
+  if (document.activeElement === document.body) submitButton.value?.$el.focus()
 }
 
 onMounted(() => {
@@ -67,19 +88,21 @@ onMounted(() => {
     <textarea
       :id="ids.field"
       ref="field"
-      v-model="content"
+      :value="content"
       class="input comment-form__field"
       rows="3"
       :readonly="sending"
       :aria-invalid="problem ? 'true' : undefined"
       :aria-describedby="problem ? `${ids.problem} ${ids.hint}` : ids.hint"
+      @input="content = $event.target.value"
     ></textarea>
     <p v-if="problem" :id="ids.problem" class="comment-form__problem" role="alert">{{ problem }}</p>
-    <ErrorNotice v-if="error" :error="error" />
+    <SignedOutNotice v-if="!auth.isLoggedIn" :error="error" />
+    <ErrorNotice v-else-if="error" :error="error" :message="error.notice" />
     <div class="comment-form__foot">
       <p :id="ids.hint" class="comment-form__hint">{{ length.toLocaleString('ko-KR') }}/{{ maxText }}자</p>
       <BaseButton v-if="cancelable" variant="ghost" size="sm" :disabled="sending" @click="$emit('cancel')">취소</BaseButton>
-      <BaseButton type="submit" size="sm" :loading="sending">{{ submitLabel }}</BaseButton>
+      <BaseButton ref="submitButton" type="submit" size="sm" :loading="sending" :disabled="!auth.isLoggedIn">{{ submitLabel }}</BaseButton>
     </div>
   </form>
 </template>

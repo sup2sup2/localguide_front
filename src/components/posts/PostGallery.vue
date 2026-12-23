@@ -92,6 +92,16 @@ function go(delta) {
   height: 100%;
 }
 
+/* 가로로 눕힌 휴대폰처럼 낮은 화면에서는 사진과 넘기는 버튼(약 64px)이 한눈에 보이게 줄인다.
+   높이만 줄이면 위아래가 더 잘리므로 비율을 지켜 폭도 줄인다 */
+@media (max-height: 600px) {
+  .gallery__stage {
+    width: min(100%, calc(max(180px, 100vh - 80px) * 4 / 3));
+    width: min(100%, calc(max(180px, 100svh - 80px) * 4 / 3));
+    margin-inline: auto;
+  }
+}
+
 .gallery__nav {
   margin-top: 10px;
   display: flex;
