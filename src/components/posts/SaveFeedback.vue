@@ -16,6 +16,8 @@ const props = defineProps({
   error: { type: Object, default: null },
   /** error 대신 보일 문구 */
   message: { type: String, default: '' },
+  /** 내용이 같은 것을 하나 찾았을 때, 그것이 맞으면 어떻게 되는지. 없으면 지금 쓴 내용을 저장한다고 알린다 */
+  foundHint: { type: String, default: '' },
   /** usePhotoSave의 question */
   question: { type: Object, default: null },
   /** (id: string) => 상세 주소 */
@@ -71,7 +73,8 @@ watch(
     </p>
     <template v-else>
       <p v-if="found.length === 1">
-        내용이 같은 {{ name }}가 이미 있어요. 앞에서 보낸 {{ name }}가 맞으면 지금 쓴 내용을 여기에 저장해요.
+        내용이 같은 {{ name }}가 이미 있어요.
+        {{ foundHint || `앞에서 보낸 ${name}가 맞으면 지금 쓴 내용을 여기에 저장해요.` }}
       </p>
       <p v-else>내용이 같은 {{ name }}가 있어 어느 것이 앞에서 보낸 것인지 알 수 없어요. 새로 올리기 전에 확인해 주세요.</p>
       <ul class="found" role="list">

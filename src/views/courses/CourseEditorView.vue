@@ -8,7 +8,6 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { createCourse, getCourse, optimizeCourse, updateCourse } from '@/api/courses'
 import { messageOf } from '@/api/errors'
 import { isCanceled } from '@/api/http'
-import { getMyCourses } from '@/api/users'
 import { getTourSpot, tourSpotToStop } from '@/api/tourSpots'
 import { parseLocalDateTime } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
@@ -20,6 +19,7 @@ import { useBackToDetail } from '@/components/contents/backToList'
 import CourseStopList from '@/components/courses/CourseStopList.vue'
 import PlaceSearchPanel from '@/components/courses/PlaceSearchPanel.vue'
 import VideoPlacePanel from '@/components/courses/VideoPlacePanel.vue'
+import { savedCourseKind } from '@/components/courses/savedCourse'
 import { useRoutePlanner } from '@/components/courses/useRoutePlanner'
 import {
   MAX_STOPS,
@@ -33,7 +33,6 @@ import {
   courseRoute,
   hasCoords,
   isRouteConsistent,
-  isSavedCourse,
   moveItem,
   nextHour,
   parseInputValue,
@@ -333,14 +332,6 @@ const {
   confirmLeave,
 } = usePhotoSave()
 const saveButton = ref(null)
-/** 응답을 받지 못한 새 코스를 내 코스에서 찾는 방법 */
-const savedKind = {
-  list: getMyCourses,
-  detail: getCourse,
-  idOf: (c) => c.courseId,
-  similar: (row, body) => row.title === body.title && row.stopCount === body.stops.length,
-  matches: isSavedCourse,
-}
 const saveBlocked = ref('')
 const saved = ref(false)
 /** 새 코스를 등록했는데 상세로 옮기지 못했을 때, 다시 눌러 또 등록하지 않게 한다 */
@@ -412,7 +403,7 @@ async function save() {
   await runSave({
     ...(courseId
       ? { send: () => updateCourse(courseId, body) }
-      : { create: { body: () => body, post: createCourse, put: updateCourse, kind: savedKind } }),
+      : { create: { body: () => body, post: createCourse, put: updateCourse, kind: savedCourseKind } }),
     done: (res, leaving) => {
       const path = `/courses/${encodeURIComponent(courseId || res.courseId)}`
       saved.value = true

@@ -11,8 +11,10 @@ import BaseButton from '@/components/common/BaseButton.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
+import CourseCopy from '@/components/courses/CourseCopy.vue'
 import CourseStopList from '@/components/courses/CourseStopList.vue'
 import { buildMarkers, courseLegs, sortedStops, toPoint, totalText } from '@/components/courses/courseModel'
+import { useCourseCopy } from '@/components/courses/useCourseCopy'
 import MapView from '@/components/map/MapView.vue'
 import { isValidLatLng, toLatLngs } from '@/components/map/geo'
 import { useBackToList } from '@/components/contents/backToList'
@@ -79,6 +81,7 @@ const course = computed(() => {
   return {
     to: `/courses/${encodeURIComponent(c.courseId)}`,
     title: c.title,
+    mine: c.editable,
     summary: totalText(c),
     departure,
     arrival,
@@ -88,6 +91,8 @@ const course = computed(() => {
     polyline: Array.isArray(c.routePolyline) ? toLatLngs(c.routePolyline) : [],
   }
 })
+
+const copy = useCourseCopy(() => post.value?.course?.courseId)
 
 function onLikeChange(change) {
   Object.assign(post.value, change)
@@ -242,6 +247,7 @@ watch(
           </template>
           <div class="post__side-actions">
             <BaseButton v-if="course" :to="course.to" block>코스 자세히 보기</BaseButton>
+            <CourseCopy v-if="course && !course.mine" :copy="copy" variant="secondary" block />
             <BaseButton variant="secondary" block @click="goBack">목록으로</BaseButton>
           </div>
         </aside>

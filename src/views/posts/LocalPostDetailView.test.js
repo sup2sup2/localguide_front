@@ -116,7 +116,7 @@ async function mountView({ loggedIn = true } = {}) {
   }
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: ['/login', '/me', '/explore', '/posts/:postId/edit', '/courses', '/courses/:courseId']
+    routes: ['/login', '/me', '/', '/posts/:postId/edit', '/courses', '/courses/:courseId']
       .map((path) => ({ path, component: Blank }))
       .concat({ path: '/posts/:postId', component: LocalPostDetailView, props: true }),
   })
@@ -856,17 +856,17 @@ describe('지우는 중에 나가기', () => {
 
   it('늦은 응답이 마이페이지로 데려가지 않는다', async () => {
     const { router, request } = await deletingPost()
-    await router.push('/explore')
+    await router.push('/')
     request.resolve(null)
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/explore')
+    expect(router.currentRoute.value.path).toBe('/')
   })
 
   it('다음 화면을 받는 동안 지워졌는데 받지 못해 남으면, 지운 글을 계속 보이지 않는다', async () => {
     const { w, router, request } = await deletingPost()
     let finish
-    router.beforeResolve((to) => (to.path === '/explore' ? new Promise((r) => (finish = r)) : true))
-    const leaving = router.push('/explore')
+    router.beforeResolve((to) => (to.path === '/' ? new Promise((r) => (finish = r)) : true))
+    const leaving = router.push('/')
     await flushPromises()
     request.resolve(null)
     await flushPromises()
@@ -906,5 +906,18 @@ describe('지우는 중에 나가기', () => {
     await flushPromises()
     expect(w.find('h1').text()).toBe('다른 글')
     expect(w.find('.post__delete-error').exists()).toBe(false)
+  })
+
+  it('남의 코스에만 "내 코스로 복사"를 보이고, 비회원은 로그인한 뒤 이 노트로 돌아온다', async () => {
+    vi.mocked(api.getLocalPost).mockResolvedValue(COURSE_POST)
+    const { w } = await mountView({ loggedIn: false })
+    const link = w.findAll('.post__side a').find((a) => a.text().startsWith('내 코스로 복사'))
+    expect(link.attributes('href')).toBe('/login?redirect=/posts/7')
+    wrapper.unmount()
+
+    vi.mocked(api.getLocalPost).mockResolvedValue({ ...COURSE_POST, course: { ...COURSE_POST.course, editable: true } })
+    const { w: mine } = await mountView()
+    expect(mine.find('.post__side').text()).toContain('코스 자세히 보기')
+    expect(mine.find('.post__side').text()).not.toContain('내 코스로 복사')
   })
 })
