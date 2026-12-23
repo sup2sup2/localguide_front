@@ -232,11 +232,15 @@ onBeforeUnmount(() => controller?.abort())
   gap: 8px;
 }
 
+/* 버튼만 다음 줄에 혼자 남지 않게 한다. 크게 확대해 정말 좁으면 버튼이 아래로 내려가 그 줄을 채운다 */
 .video__input {
-  flex: 1 1 200px;
+  flex: 1000 1 100px;
   min-width: 0;
   min-height: 48px;
-  border: 0;
+}
+
+.video__row .btn {
+  flex: 1 0 auto;
 }
 
 .video__error,

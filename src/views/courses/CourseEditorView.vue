@@ -4,10 +4,11 @@
 // - 출발지와 도착지가 정해지면 경로를 계산한다(마지막 입력의 결과만 반영, useRoutePlanner).
 // - 저장은 지금 입력과 맞는 경로 결과가 있을 때만 한다. 거리·시간·경로는 그 결과를 그대로 보낸다.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { createCourse, getCourse, optimizeCourse, updateCourse } from '@/api/courses'
 import { messageOf } from '@/api/errors'
 import { isCanceled } from '@/api/http'
+import { getMyCourses } from '@/api/users'
 import { getTourSpot, tourSpotToStop } from '@/api/tourSpots'
 import { parseLocalDateTime } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
@@ -15,12 +16,14 @@ import ChipGroup from '@/components/common/ChipGroup.vue'
 import ErrorNotice from '@/components/common/ErrorNotice.vue'
 import LoadingBlock from '@/components/common/LoadingBlock.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import { useBackToDetail } from '@/components/contents/backToList'
 import CourseStopList from '@/components/courses/CourseStopList.vue'
 import PlaceSearchPanel from '@/components/courses/PlaceSearchPanel.vue'
 import VideoPlacePanel from '@/components/courses/VideoPlacePanel.vue'
 import { useRoutePlanner } from '@/components/courses/useRoutePlanner'
 import {
   MAX_STOPS,
+  MY_COURSES_PATH,
   TITLE_MAX,
   TRAVEL_MODES,
   applyStopOrder,
@@ -30,6 +33,7 @@ import {
   courseRoute,
   hasCoords,
   isRouteConsistent,
+  isSavedCourse,
   moveItem,
   nextHour,
   parseInputValue,
@@ -49,13 +53,15 @@ import {
 } from '@/components/courses/courseModel'
 import MapView from '@/components/map/MapView.vue'
 import { toLatLngs } from '@/components/map/geo'
+import SaveFeedback from '@/components/posts/SaveFeedback.vue'
+import { usePhotoSave } from '@/components/posts/usePhotoSave'
 
 const props = defineProps({
   courseId: { type: String, default: null },
 })
 
 const route = useRoute()
-const router = useRouter()
+const { toDetail, toDetailLink, isMoving } = useBackToDetail()
 const uid = useId()
 const ids = {
   title: `course-title-${uid}`,
@@ -72,9 +78,10 @@ const ids = {
 }
 
 const isEdit = computed(() => !!props.courseId)
-const detailPath = computed(() => (props.courseId ? `/courses/${encodeURIComponent(props.courseId)}` : '/courses'))
+const detailPath = computed(() => (props.courseId ? `/courses/${encodeURIComponent(props.courseId)}` : MY_COURSES_PATH))
 
 // ---- 입력 ----
+// 이름 칸은 v-model 대신 :value와 @input으로 잇는다. v-model은 한글을 조합하는 동안 글자 수를 늦게 센다.
 const title = ref('')
 const timeInput = ref('')
 const travelMode = ref('WALK')
@@ -102,6 +109,8 @@ const currentKey = computed(() => routeKey(inputs()))
 
 // ---- 경로 ----
 const planner = useRoutePlanner()
+/** 고치는 코스에 저장된 경로와 그 입력(routeKey). 입력을 되돌리면 다시 계산하지 않고 이 경로를 쓴다 */
+let savedRoute = null
 const routeFresh = computed(
   () => planner.isFreshFor(currentKey.value) && isRouteConsistent(planner.result.value, stops.value.length),
 )
@@ -114,6 +123,10 @@ watch(currentKey, (key) => {
     return
   }
   if (planner.key.value === key && ['ok', 'loading'].includes(planner.status.value)) return
+  if (savedRoute?.key === key) {
+    planner.set(savedRoute.route, key)
+    return
+  }
   planner.schedule(buildRouteRequest(inputs()), key)
 })
 
@@ -179,6 +192,7 @@ async function remove(index) {
   if (!item) return
   stops.value = stops.value.filter((_, i) => i !== index)
   pickError.value = ''
+  pickFeedback.value = null
   say(`${withObject(item.placeName)} 경유지에서 뺐어요.`)
   await nextTick()
   const next = stops.value[index] || stops.value[index - 1]
@@ -192,46 +206,57 @@ function choose(kind) {
 
 /** 고른 장소를 넣지 못한 이유(role=alert). 다음에 제대로 넣으면 지운다. */
 const pickError = ref('')
+/** 누른 검색 결과 줄에 보일 안내 { text, error }. 읽어 주는 일은 pickError와 announcement가 맡는다 */
+const pickFeedback = ref(null)
 
 function onPick(place, where) {
+  const done = putPlace(place, where)
+  pickFeedback.value = { text: done || pickError.value, error: !done }
+}
+
+/** 장소를 넣는다. @returns {string} 넣었다는 문구. 넣지 못했으면 이유를 pickError에 두고 빈 문자열을 돌려준다 */
+function putPlace(place, where) {
   if (where === 'departure' || where === 'arrival') {
     const point = toPoint(place)
     const problem = pointProblem(point, where === 'departure' ? '출발지' : '도착지')
     if (problem) {
       pickError.value = problem
-      return
+      return ''
     }
     pickError.value = ''
     if (where === 'departure') departure.value = point
     else arrival.value = point
-    say(`${withObject(point.name)} ${where === 'departure' ? '출발지' : '도착지'}로 정했어요.`)
+    const done = `${where === 'departure' ? '출발지' : '도착지'}로 정했어요.`
+    say(`${withObject(point.name)} ${done}`)
     // 다음에 고를 곳으로 넘긴다
     if (!departure.value) target.value = 'departure'
     else if (!arrival.value) target.value = 'arrival'
     else target.value = 'stop'
-    return
+    return done
   }
   if (stops.value.length >= MAX_STOPS) {
     pickError.value = `경유지는 ${MAX_STOPS}곳까지 넣을 수 있어요.`
-    return
+    return ''
   }
   const stop = toStop(place)
   const problem = stopProblem(stop)
   if (problem) {
     pickError.value = problem
-    return
+    return ''
   }
   if (stops.value.some((s) => samePlace(s, stop))) {
     pickError.value = `${withTopic(stop.placeName)} 이미 경유지에 있어요.`
-    return
+    return ''
   }
   pickError.value = ''
   stops.value = [...stops.value, stop]
   say(`${withObject(place.placeName)} ${stops.value.length}번째 경유지로 넣었어요.`)
+  return '경유지로 넣었어요.'
 }
 
 /** 영상에서 찾은 장소를 넣는다. 한 번에 넣어 경로도 한 번만 계산하고, 자리가 모자라면 앞에서부터 넣는다. */
 function addFromVideo(places) {
+  pickFeedback.value = null
   const added = []
   for (const place of places) {
     const stop = toStop(place)
@@ -298,10 +323,30 @@ async function optimize() {
 
 // ---- 검증과 저장 ----
 const submitted = ref(false)
-const saving = ref(false)
-const saveError = ref(null)
+const {
+  saving,
+  error: saveError,
+  message: saveMessage,
+  question: saveQuestion,
+  save: runSave,
+  stop: stopSave,
+  confirmLeave,
+} = usePhotoSave()
+const saveButton = ref(null)
+/** 응답을 받지 못한 새 코스를 내 코스에서 찾는 방법 */
+const savedKind = {
+  list: getMyCourses,
+  detail: getCourse,
+  idOf: (c) => c.courseId,
+  similar: (row, body) => row.title === body.title && row.stopCount === body.stops.length,
+  matches: isSavedCourse,
+}
 const saveBlocked = ref('')
 const saved = ref(false)
+/** 새 코스를 등록했는데 상세로 옮기지 못했을 때, 다시 눌러 또 등록하지 않게 한다 */
+let createdPath = ''
+/** 마지막으로 저장한 내용(currentState). 저장하고 상세로 옮기지 못했을 때, 바뀐 것이 없으면 또 저장하지 않는다 */
+let savedState = null
 
 const errors = computed(() => (submitted.value ? validateCourse({ title: title.value, ...inputs() }) : {}))
 const titleLength = computed(() => textLength(title.value.trim()))
@@ -344,7 +389,11 @@ async function focusFirstError(errs) {
 }
 
 async function save() {
-  if (saving.value) return
+  if (saving.value || isMoving()) return
+  if (createdPath || savedState === currentState.value) {
+    toDetail(createdPath || detailPath.value)
+    return
+  }
   submitted.value = true
   saveError.value = null
   saveBlocked.value = ''
@@ -358,28 +407,30 @@ async function save() {
     return
   }
   const body = buildCourseRequest({ title: title.value, ...inputs(), route: freshRoute.value })
-  saving.value = true
-  try {
-    if (isEdit.value) {
-      await updateCourse(props.courseId, body)
+  const { courseId } = props
+  const sent = currentState.value
+  await runSave({
+    ...(courseId
+      ? { send: () => updateCourse(courseId, body) }
+      : { create: { body: () => body, post: createCourse, put: updateCourse, kind: savedKind } }),
+    done: (res, leaving) => {
+      const path = `/courses/${encodeURIComponent(courseId || res.courseId)}`
       saved.value = true
-      router.replace(detailPath.value)
-    } else {
-      const res = await createCourse(body)
-      saved.value = true
-      router.replace(`/courses/${encodeURIComponent(res.courseId)}`)
-    }
-  } catch (e) {
-    saveError.value = e
-  } finally {
-    saving.value = false
-  }
+      if (courseId) savedState = sent
+      else createdPath = path
+      if (!leaving) toDetail(path)
+    },
+  })
 }
 
 // ---- 영상에서 뽑은 장소로 바로 등록 ----
 /** 영상 장소로 채운 입력(routeKey). 이 입력의 경로가 계산되면 저장한다. 등록 중이 아니면 null */
 const registerKey = ref(null)
 const registerError = ref(null)
+// 다시 로그인하면 저장 오류와 함께 치운다
+watch(saveError, (e) => {
+  if (!e) registerError.value = null
+})
 const registering = computed(() => registerKey.value != null)
 
 /** 첫 장소는 출발지, 마지막 장소는 도착지, 나머지는 경유지로 채우고 경로를 계산해 저장한다. */
@@ -392,6 +443,7 @@ function registerFromVideo({ title: videoTitle, places }) {
   optimizing.value = false
   registerError.value = null
   pickError.value = ''
+  pickFeedback.value = null
   if (!title.value.trim()) title.value = [...(videoTitle || '유튜브 영상 코스')].slice(0, TITLE_MAX).join('')
   departure.value = toPoint(places[0])
   arrival.value = toPoint(places[places.length - 1])
@@ -439,16 +491,21 @@ const currentState = computed(() =>
 )
 const dirty = computed(() => phase.value === 'ready' && !saved.value && currentState.value !== snapshot.value)
 
-function confirmLeave() {
-  if (!dirty.value) return true
-  return window.confirm('저장하지 않은 변경이 있어요. 이 화면을 나갈까요?')
+/** 나가기로 했는지. 다음 화면을 받는 동안 늦게 온 응답이 상세로 데려가지 않게 한다 */
+let left = false
+
+/** 나가기로 했으면 영상으로 등록하던 것도 멈춘다. 다음 화면을 받는 동안 경로가 와도 저장하지 않는다. */
+function leave() {
+  if (!confirmLeave(dirty.value)) return false
+  registerKey.value = null
+  return true
 }
 
-onBeforeRouteLeave(() => confirmLeave())
-onBeforeRouteUpdate((to, from) => {
-  if (to.path === from.path) return true
-  return confirmLeave()
+onBeforeRouteLeave(() => {
+  left = leave()
+  return left
 })
+onBeforeRouteUpdate((to, from) => to.path === from.path || leave())
 
 function onBeforeUnload(e) {
   if (!dirty.value) return
@@ -464,14 +521,22 @@ onBeforeUnmount(() => {
 
 // ---- 불러오기 ----
 let initSeq = 0
+onBeforeUnmount(() => {
+  initSeq += 1 // 나간 뒤에 온 응답은 버린다
+})
 
 function resetForm() {
+  stopSave() // 앞 코스의 저장이 이 코스에 섞이지 않게 한다
+  createdPath = ''
+  savedState = null
+  savedRoute = null
   planner.reset()
   optimizeSeq += 1
   optimizeController?.abort()
   optimizing.value = false
   optimizeError.value = null
   pickError.value = ''
+  pickFeedback.value = null
   title.value = ''
   timeInput.value = toInputValue(nextHour())
   travelMode.value = 'WALK'
@@ -483,7 +548,6 @@ function resetForm() {
   spotNotice.value = null
   loadError.value = null
   submitted.value = false
-  saveError.value = null
   saveBlocked.value = ''
   saved.value = false
   registerKey.value = null
@@ -496,7 +560,8 @@ function markReady() {
 }
 
 /** 관광지 상세에서 고른 곳을 고른 순서대로 경유지에 넣는다. 넣지 못한 곳은 이유를 알린다. */
-async function prefillSpots(spotIds, id) {
+async function prefillSpots(allIds, id) {
+  const spotIds = allIds.slice(0, MAX_STOPS)
   const results = await Promise.allSettled(spotIds.map((spotId) => getTourSpot(spotId)))
   if (id !== initSeq) return
   const added = []
@@ -512,6 +577,9 @@ async function prefillSpots(spotIds, id) {
     if (!stopProblem(stop)) added.push({ name, stop })
     else if (hasCoords(stop)) problems.push(`${withTopic(name)} 경유지로 넣을 수 없는 장소예요. 아래 장소 찾기에서 직접 골라 주세요.`)
     else problems.push(`${withTopic(name)} 위치 정보가 없어 경유지로 넣지 못했어요. 아래 장소 찾기에서 직접 골라 주세요.`)
+  }
+  if (allIds.length > MAX_STOPS) {
+    problems.push(`경유지는 ${MAX_STOPS}곳까지라 뒤의 ${allIds.length - MAX_STOPS}곳은 넣지 않았어요.`)
   }
   stops.value = added.map((a) => a.stop)
   const done =
@@ -531,7 +599,8 @@ async function loadCourse(id) {
     const course = await getCourse(props.courseId)
     if (id !== initSeq) return
     if (!course?.editable) {
-      router.replace(detailPath.value)
+      if (left) phase.value = 'blocked' // 나가지 못하고 남았을 때의 안내
+      else toDetail(detailPath.value)
       return
     }
     title.value = course.title || ''
@@ -544,9 +613,11 @@ async function loadCourse(id) {
     target.value = 'stop'
     // 불러온 직후에는 저장된 경로를 그대로 쓴다. 입력이 바뀔 때만 다시 계산한다.
     const key = currentKey.value
-    const savedRoute = courseRoute(course)
-    if (key && savedRoute && isRouteConsistent(savedRoute, stops.value.length)) planner.set(savedRoute, key)
-    else if (key) planner.schedule(buildRouteRequest(inputs()), key, { immediate: true })
+    const stored = courseRoute(course)
+    if (key && stored && isRouteConsistent(stored, stops.value.length)) {
+      savedRoute = { key, route: stored }
+      planner.set(stored, key)
+    } else if (key) planner.schedule(buildRouteRequest(inputs()), key, { immediate: true })
     markReady()
   } catch (e) {
     if (id !== initSeq) return
@@ -558,13 +629,14 @@ async function loadCourse(id) {
 
 async function init() {
   const id = ++initSeq
+  left = false
   phase.value = 'loading'
   resetForm()
   if (isEdit.value) {
     await loadCourse(id)
     return
   }
-  const spotIds = [...new Set([route.query.spotId].flat().filter(Boolean))].slice(0, MAX_STOPS)
+  const spotIds = [...new Set([route.query.spotId].flat().filter(Boolean))]
   if (spotIds.length) await prefillSpots(spotIds, id)
   if (id !== initSeq) return
   markReady()
@@ -582,6 +654,12 @@ watch(() => props.courseId, init, { immediate: true })
       description="출발지와 도착지를 고르고 들를 곳을 순서대로 이어 주세요."
     />
 
+    <!-- 관광지에서 넘어온 결과. 휴대폰에서도 바로 보이게 다른 구역보다 위에 둔다 -->
+    <template v-if="phase === 'ready' && spotNotice">
+      <ErrorNotice v-if="spotNotice.error" class="editor__notice" :message="spotNotice.text" />
+      <p v-else class="editor__notice editor__info" role="status">{{ spotNotice.text }}</p>
+    </template>
+
     <div v-if="phase === 'loading'" class="editor__state" aria-busy="true">
       <LoadingBlock :lines="5" label="코스를 준비하는 중" />
     </div>
@@ -590,7 +668,7 @@ watch(() => props.courseId, init, { immediate: true })
       <h2 id="blocked-title" class="editor__blocked-title">고칠 수 없는 코스예요</h2>
       <p class="muted">지워졌거나 내가 만든 코스가 아니에요.</p>
       <div class="editor__state-actions">
-        <BaseButton to="/courses" variant="secondary">내 코스 목록</BaseButton>
+        <BaseButton :to="MY_COURSES_PATH" variant="secondary">내 코스 목록</BaseButton>
       </div>
     </section>
 
@@ -616,7 +694,7 @@ watch(() => props.courseId, init, { immediate: true })
             <input
               :id="ids.title"
               ref="titleInput"
-              v-model="title"
+              :value="title"
               type="text"
               class="input field__input"
               :maxlength="TITLE_MAX * 2 + 20"
@@ -624,6 +702,7 @@ watch(() => props.courseId, init, { immediate: true })
               placeholder="예: 부암동 백사실계곡 아침 산책"
               :aria-invalid="errors.title ? 'true' : undefined"
               :aria-describedby="errors.title ? `${ids.titleError} ${ids.titleHint}` : ids.titleHint"
+              @input="title = $event.target.value"
             />
             <p :id="ids.titleHint" class="field__hint">{{ titleLength }}/{{ TITLE_MAX }}자</p>
             <p v-if="errors.title" :id="ids.titleError" class="field__error" role="alert">{{ errors.title }}</p>
@@ -660,8 +739,6 @@ watch(() => props.courseId, init, { immediate: true })
         <section class="panel" aria-labelledby="order-title">
           <h2 id="order-title" ref="stopsHeading" class="panel__title" tabindex="-1">코스 순서</h2>
           <p class="panel__desc">경유지는 {{ MAX_STOPS }}곳까지 넣을 수 있어요. 지금 {{ stops.length }}곳이에요.</p>
-          <ErrorNotice v-if="spotNotice?.error" class="panel__notice" :message="spotNotice.text" />
-          <p v-else-if="spotNotice" class="panel__info" role="status">{{ spotNotice.text }}</p>
           <p v-if="errors.stops" :id="ids.stopsError" class="field__error" role="alert">{{ errors.stops }}</p>
           <ErrorNotice v-if="pickError" class="panel__notice" :message="pickError" />
 
@@ -736,6 +813,7 @@ watch(() => props.courseId, init, { immediate: true })
           ref="searchPanel"
           v-model:target="target"
           :stops-full="stops.length >= MAX_STOPS"
+          :feedback="pickFeedback"
           @pick="onPick"
         />
       </div>
@@ -794,16 +872,27 @@ watch(() => props.courseId, init, { immediate: true })
         <div class="save">
           <p v-if="routeBlockReason && !saveBlocked" :id="ids.saveHint" class="save__hint">{{ routeBlockReason }}</p>
           <ErrorNotice v-if="saveBlocked" :id="ids.saveHint" :message="saveBlocked" />
-          <ErrorNotice v-if="saveError" class="save__error" :error="saveError" />
+          <SaveFeedback
+            class="save__error"
+            name="코스"
+            :error="saveError"
+            :message="saveMessage"
+            :question="saveQuestion"
+            :path-of="(id) => `/courses/${encodeURIComponent(id)}`"
+            :return-to="saveButton"
+          />
           <div class="save__actions">
             <BaseButton
+              ref="saveButton"
               :loading="saving"
               :aria-describedby="routeBlockReason || saveBlocked ? ids.saveHint : undefined"
               @click="save"
             >
               {{ isEdit ? '고친 내용 저장' : '코스 저장' }}
             </BaseButton>
-            <BaseButton variant="ghost" :to="detailPath">취소</BaseButton>
+            <BaseButton variant="ghost" :to="detailPath" @click.capture="isEdit && toDetailLink($event, detailPath)">
+              취소
+            </BaseButton>
           </div>
         </div>
       </aside>
@@ -873,12 +962,15 @@ watch(() => props.courseId, init, { immediate: true })
   color: var(--c-muted);
 }
 
-.panel__notice,
-.panel__info {
+.panel__notice {
   margin-top: 12px;
 }
 
-.panel__info {
+.editor__notice {
+  margin-top: 20px;
+}
+
+.editor__info {
   padding: 12px 14px;
   border-radius: var(--r-md);
   background: var(--c-sage);
@@ -1016,6 +1108,15 @@ watch(() => props.courseId, init, { immediate: true })
 @keyframes summary-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* 옆 구역이 창보다 높으면 위쪽을 붙였을 때 저장 버튼이 창 아래로 잘린다. 스크롤해 끝까지 보인 뒤 아래쪽을 붙인다 */
+@media (max-height: 860px) {
+  .editor__side {
+    align-self: end;
+    top: auto;
+    bottom: 24px;
   }
 }
 

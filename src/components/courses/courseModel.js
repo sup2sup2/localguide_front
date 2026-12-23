@@ -1,8 +1,10 @@
 // 코스 화면에서 쓰는 순수 함수(요청 본문 만들기, 순서 바꾸기, 표시용 변환).
 // 화면 상태와 떨어져 있어 단위 테스트로 확인한다.
-import { formatDistance, formatDuration, parseLocalDateTime, toLocalIsoString } from '@/utils/format'
+import { formatDistance, formatDuration, parseLocalDateTime, seoulNow, toLocalIsoString } from '@/utils/format'
 import { isValidLatLng } from '@/components/map/geo'
 
+/** 내 코스 목록. 마이페이지의 코스 구역(MyPageView의 id)이다 */
+export const MY_COURSES_PATH = '/me#courses'
 export const MAX_STOPS = 10
 export const TITLE_MAX = 100
 export const NAME_MAX = 150
@@ -82,7 +84,7 @@ export function samePlace(a, b) {
 // ---- 출발 시각 ----
 
 /** 다음 정시. 10:20 → 11:00, 10:00 → 11:00 */
-export function nextHour(now = new Date()) {
+export function nextHour(now = seoulNow()) {
   const d = new Date(now.getTime())
   d.setMinutes(0, 0, 0)
   d.setHours(d.getHours() + 1)
@@ -95,9 +97,10 @@ export function toInputValue(date) {
   return iso ? iso.slice(0, 16) : ''
 }
 
-/** datetime-local 입력값을 Date로. 비었거나 형식이 틀리면 null. */
+/** datetime-local 입력값을 Date로. 비었거나 형식이 틀렸거나 연도를 아직 다 쓰지 않았으면("0002-…") null. */
 export function parseInputValue(value) {
-  return parseLocalDateTime(value)
+  const date = parseLocalDateTime(value)
+  return date && date.getFullYear() >= 1000 ? date : null
 }
 
 // ---- 요청 본문 ----
@@ -172,6 +175,22 @@ export function buildCourseRequest({ title, departure, arrival, departureTime, t
     totalDurationSec: isNum(route?.totalDurationSec) ? route.totalDurationSec : null,
     routePolyline: Array.isArray(route?.routePolyline) && route.routePolyline.length ? route.routePolyline : null,
   }
+}
+
+/** 저장된 코스(상세)가 이 등록 요청으로 만든 것과 같은 내용인지. 서버는 좌표를 소수 7자리로 반올림한다. */
+export function isSavedCourse(course, body) {
+  const samePoint = (a, b) =>
+    a?.name === b.name && num(a.lat).toFixed(7) === b.lat.toFixed(7) && num(a.lng).toFixed(7) === b.lng.toFixed(7)
+  const stops = sortedStops(course)
+  return (
+    course.title === body.title &&
+    course.travelMode === body.travelMode &&
+    toLocalIsoString(parseLocalDateTime(course.departureTime)) === body.departureTime &&
+    samePoint(course.departure, body.departure) &&
+    samePoint(course.arrival, body.arrival) &&
+    stops.length === body.stops.length &&
+    stops.every((s, i) => samePlace(s, body.stops[i]))
+  )
 }
 
 // ---- 순서 ----
