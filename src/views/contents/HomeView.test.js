@@ -12,7 +12,6 @@ vi.mock('@/api/users', () => ({ getMe: vi.fn(), getMyCourses: vi.fn() }))
 vi.mock('@/api/contents', () => ({ getContents: vi.fn() }))
 vi.mock('@/api/regions', () => ({ getSido: vi.fn(), getSigungu: vi.fn() }))
 
-const { ApiError } = await import('@/api/http')
 const { getMyCourses } = await import('@/api/users')
 const { getContents } = await import('@/api/contents')
 const { getSido, getSigungu } = await import('@/api/regions')
@@ -24,8 +23,10 @@ const { default: HomeView } = await import('./HomeView.vue')
 
 const Blank = { template: '<div />' }
 let wrapper = null
+/** 요청에 취소 신호를 함께 넘긴다 */
+const SIGNAL = { signal: expect.any(AbortSignal) }
 
-function item(source, id, title, extra = {}) {
+function item(source, id, title) {
   return {
     source,
     id: String(id),
@@ -37,7 +38,6 @@ function item(source, id, title, extra = {}) {
     thumbnailUrl: null,
     sortAt: null,
     likeCount: source === 'LOCAL' ? 4 : null,
-    ...extra,
   }
 }
 
@@ -45,10 +45,9 @@ function pageOf(content) {
   return { content, page: 1, size: 12, totalElements: content.length, totalPages: content.length ? 1 : 0 }
 }
 
-let notes = []
 let browse = []
 
-async function mountHome({ loggedIn = false } = {}) {
+async function mountHome({ loggedIn = false, at = '/' } = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore()
@@ -70,7 +69,7 @@ async function mountHome({ loggedIn = false } = {}) {
       { path: '/posts/:postId', component: Blank },
     ],
   })
-  await router.push('/')
+  await router.push(at)
   await router.isReady()
   wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [pinia, router] }, attachTo: document.body })
   await flushPromises()
@@ -80,35 +79,13 @@ async function mountHome({ loggedIn = false } = {}) {
 beforeEach(() => {
   clearRegionCache()
   sessionStorage.clear()
-  notes = [item('LOCAL', 1, '해 질 녘 북촌'), item('LOCAL', 2, '사직단 국숫집'), item('LOCAL', 3, '시인의 언덕'), item('LOCAL', 4, '넷째 노트')]
   browse = [item('TOUR', 10, '경복궁'), item('LOCAL', 11, '서촌 칼국수')]
   vi.mocked(getContents)
     .mockReset()
-    .mockImplementation(async (params) =>
-      params.source === 'LOCAL' && params.sort === 'latest' ? pageOf(notes) : pageOf(browse),
-    )
+    .mockImplementation(async () => pageOf(browse))
   vi.mocked(getSido).mockReset().mockResolvedValue([{ sidoCode: '11', sidoName: '서울특별시' }])
   vi.mocked(getSigungu).mockReset().mockResolvedValue([{ sigunguCode: '11110', sigunguName: '종로구' }])
-  vi.mocked(getMyCourses).mockReset().mockResolvedValue([
-    {
-      courseId: '5',
-      title: '부암동 아침 산책',
-      departureName: '부암동 주민센터',
-      arrivalName: '능금나무길 빵집',
-      stopCount: 2,
-      totalDurationSec: 2100,
-      createdAt: '2026-12-20T09:00:00',
-    },
-    {
-      courseId: '4',
-      title: '예전 코스',
-      departureName: 'a',
-      arrivalName: 'b',
-      stopCount: 0,
-      totalDurationSec: null,
-      createdAt: '2026-12-01T09:00:00',
-    },
-  ])
+  vi.mocked(getMyCourses).mockReset().mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -140,88 +117,13 @@ describe('HomeView 탈퇴 안내', () => {
   })
 })
 
-describe('HomeView 코스 카드', () => {
-  it('비로그인이면 코스 만들기 안내를 보이고 내 코스를 부르지 않는다', async () => {
-    const { w } = await mountHome()
-    const card = w.find('.course-card')
-    expect(card.find('h2').text()).toBe('나만의 산책 코스')
-    expect(card.find('a').attributes('href')).toBe('/courses/new')
-    expect(card.find('a').text()).toBe('코스 만들기')
+describe('HomeView 구성', () => {
+  it('둘러보기 구역만 보이고, 회원이어도 목록만 한 번 부른다', async () => {
+    const { w } = await mountHome({ loggedIn: true })
+    expect(w.findAll('h2').map((h) => h.text())).toEqual(['전국 둘러보기'])
+    expect(w.findAll('a[href^="/courses"]')).toHaveLength(0)
+    expect(vi.mocked(getContents).mock.calls.map(([params]) => params)).toEqual([{ page: 1 }])
     expect(getMyCourses).not.toHaveBeenCalled()
-  })
-
-  it('로그인했고 코스가 있으면 가장 최근 코스를 보인다', async () => {
-    const { w } = await mountHome({ loggedIn: true })
-    const card = w.find('.course-card')
-    expect(card.find('h2').text()).toBe('최근에 만든 내 코스')
-    const link = card.find('.course-card__name a')
-    expect(link.text()).toBe('부암동 아침 산책')
-    expect(link.attributes('href')).toBe('/courses/5')
-    expect(card.text()).toContain('부암동 주민센터에서 능금나무길 빵집까지')
-    expect(card.find('.course-card__meta').text()).toBe('경유지 2곳, 약 35분')
-    expect(card.text()).not.toContain('예전 코스')
-    // 실제 경유지 데이터가 없으므로 번호 목록은 그리지 않는다
-    expect(card.find('ol').exists()).toBe(false)
-  })
-
-  it('로그인했어도 코스가 없거나 불러오지 못하면 안내 카드를 보인다', async () => {
-    vi.mocked(getMyCourses).mockResolvedValue([])
-    const { w } = await mountHome({ loggedIn: true })
-    expect(w.find('.course-card h2').text()).toBe('나만의 산책 코스')
-    wrapper.unmount()
-
-    vi.mocked(getMyCourses).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'x'))
-    const again = await mountHome({ loggedIn: true })
-    expect(again.w.find('.course-card h2').text()).toBe('나만의 산책 코스')
-  })
-
-  it('출발·도착 중 있는 값만으로 문장을 만들고, 둘 다 없으면 줄을 숨긴다', async () => {
-    const base = { courseId: '9', title: '코스', stopCount: 1, totalDurationSec: 600, createdAt: '2026-12-20T09:00:00' }
-    const cases = [
-      [{ departureName: '부암동', arrivalName: '' }, '부암동에서 출발'],
-      [{ departureName: null, arrivalName: '빵집' }, '빵집에 도착'],
-      [{ departureName: '', arrivalName: null }, null],
-    ]
-    for (const [names, expected] of cases) {
-      vi.mocked(getMyCourses).mockResolvedValue([{ ...base, ...names }])
-      const { w } = await mountHome({ loggedIn: true })
-      const route = w.find('.course-card__route')
-      if (expected) expect(route.text()).toBe(expected)
-      else expect(route.exists()).toBe(false)
-      expect(w.find('.course-card').text()).not.toMatch(/에서\s*까지|null|undefined/)
-      wrapper.unmount()
-      wrapper = null
-      useAuthStore().$dispose()
-      setAccessToken(null)
-    }
-  })
-
-  it('로그아웃하면 안내 카드로 바뀐다', async () => {
-    const { w, auth } = await mountHome({ loggedIn: true })
-    auth.user = null
-    await flushPromises()
-    expect(w.find('.course-card h2').text()).toBe('나만의 산책 코스')
-  })
-})
-
-describe('HomeView 현지인 노트', () => {
-  it('최신 노트 3개를 상세로 가는 카드로 보인다', async () => {
-    const { w } = await mountHome()
-    expect(getContents).toHaveBeenCalledWith({ source: 'LOCAL', sort: 'latest' })
-    const section = w.find('section.notes')
-    expect(section.find('h2').text()).toBe('현지인이 쓴 산책 노트')
-    const cards = section.findAll('.note')
-    expect(cards.map((c) => c.find('h3').text())).toEqual(['해 질 녘 북촌', '사직단 국숫집', '시인의 언덕'])
-    expect(cards[0].find('.note__meta').text()).toBe('서울특별시 종로구, 좋아요 4')
-    expect(section.findAll('.notes__grid a').map((a) => a.attributes('href'))).toEqual(['/posts/1', '/posts/2', '/posts/3'])
-    expect(section.find('.section-head a').attributes('href')).toBe('/explore?source=LOCAL')
-  })
-
-  it('노트가 없으면 구역을 숨긴다', async () => {
-    notes = []
-    const { w } = await mountHome()
-    expect(w.find('section.notes').exists()).toBe(false)
-    expect(w.text()).not.toContain('현지인이 쓴 산책 노트')
   })
 })
 
@@ -242,12 +144,12 @@ describe('HomeView 검색과 둘러보기', () => {
     await selects()[0].setValue('11')
     await flushPromises()
     expect(w.find('#browse-title').text()).toBe('서울특별시 둘러보기')
-    expect(getContents).toHaveBeenLastCalledWith({ sidoCode: '11', page: 1 })
+    expect(getContents).toHaveBeenLastCalledWith({ sidoCode: '11', page: 1 }, SIGNAL)
 
     await selects()[1].setValue('11110')
     await flushPromises()
     expect(w.find('#browse-title').text()).toBe('종로구 둘러보기')
-    expect(getContents).toHaveBeenLastCalledWith({ sidoCode: '11', sigunguCode: '11110', page: 1 })
+    expect(getContents).toHaveBeenLastCalledWith({ sidoCode: '11', sigunguCode: '11110', page: 1 }, SIGNAL)
 
     await w.find('form').trigger('submit')
     await flushPromises()
@@ -261,20 +163,111 @@ describe('HomeView 검색과 둘러보기', () => {
 
     await w.findAll('[role="tab"]').find((t) => t.text() === '관광공사 정보').trigger('click')
     await flushPromises()
-    expect(getContents).toHaveBeenLastCalledWith({ source: 'TOUR', page: 1 })
+    expect(getContents).toHaveBeenLastCalledWith({ source: 'TOUR', page: 1 }, SIGNAL)
 
     await w.findAll('[aria-label="유형"] button').find((b) => b.text() === '음식점').trigger('click')
     await flushPromises()
-    expect(getContents).toHaveBeenLastCalledWith({ source: 'TOUR', contentTypeId: 39, page: 1 })
+    expect(getContents).toHaveBeenLastCalledWith({ source: 'TOUR', contentTypeId: 39, page: 1 }, SIGNAL)
 
     const more = w.findAll('a').find((a) => a.text() === '더 보기')
     expect(more.attributes('href')).toBe('/explore?source=TOUR&contentTypeId=39')
   })
 
-  it('결과가 없으면 유형을 바꿔 보라고 안내한다', async () => {
+  it.each([
+    ['/?contentTypeId=39', '이 조건에 맞는 곳이 없어요. 유형을 전체로 바꿔 보세요.'],
+    ['/?sidoCode=11', '이 조건에 맞는 곳이 없어요. 지역을 전국으로 바꿔 보세요.'],
+    ['/?source=TOUR', '이 조건에 맞는 곳이 없어요. 출처를 전체로 바꿔 보세요.'],
+    ['/?source=TOUR&sidoCode=11', '이 조건에 맞는 곳이 없어요. 출처를 전체로 바꾸거나 지역을 전국으로 바꿔 보세요.'],
+    ['/', '아직 보여 드릴 곳이 없어요.'],
+  ])('결과가 없으면 고른 조건에 맞춰 안내한다(%s)', async (at, message) => {
     browse = []
-    const { w } = await mountHome()
-    expect(w.find('#home-browse-results').text()).toContain('이 조건에 맞는 곳이 없어요. 유형을 전체로 바꿔 보세요.')
+    const { w } = await mountHome({ at })
+    expect(w.find('#home-browse-results').text()).toBe(message)
     expect(w.findAll('a').some((a) => a.text() === '더 보기')).toBe(false)
+  })
+
+  it('고른 조건을 주소에 남겨, 상세나 둘러보기에 갔다 뒤로 와도 그대로다', async () => {
+    const { w, router } = await mountHome()
+    const before = window.history.length
+    await w.findAll('.region-select__control')[0].setValue('11')
+    await flushPromises()
+    await w.findAll('[role="tab"]').find((t) => t.text() === '관광공사 정보').trigger('click')
+    await flushPromises()
+    await w.findAll('[aria-label="유형"] button').find((b) => b.text() === '음식점').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/?source=TOUR&sidoCode=11&contentTypeId=39')
+    expect(window.history.length).toBe(before)
+
+    const calls = vi.mocked(getContents).mock.calls.length
+    await router.push('/explore?source=LOCAL')
+    await flushPromises()
+    expect(getContents).toHaveBeenCalledTimes(calls) // 떠나는 화면의 쿼리로 다시 부르지 않는다
+    router.back()
+    await flushPromises()
+    expect(w.find('#browse-title').text()).toBe('서울특별시 둘러보기')
+    expect(w.find('[aria-selected="true"]').text()).toBe('관광공사 정보')
+    expect(w.find('[aria-pressed="true"]').text()).toBe('음식점')
+    expect(getContents).toHaveBeenLastCalledWith({ source: 'TOUR', sidoCode: '11', contentTypeId: 39, page: 1 }, SIGNAL)
+  })
+
+  it('홈 링크를 다시 누르면 조건이 처음으로 돌아가고 쓰던 검색어는 남는다', async () => {
+    const { w, router } = await mountHome({ at: '/?source=TOUR&contentTypeId=39' })
+    await w.find('input[type="search"]').setValue('궁')
+    await router.push('/')
+    await flushPromises()
+    expect(w.find('[aria-selected="true"]').text()).toBe('전체')
+    expect(getContents).toHaveBeenLastCalledWith({ page: 1 }, SIGNAL)
+    expect(w.find('input[type="search"]').element.value).toBe('궁')
+  })
+
+  it('잘못된 쿼리는 무시하고 한 번만 부른다', async () => {
+    const { w } = await mountHome({ at: '/?source=BLOG&sidoCode=zz&sigunguCode=11110&contentTypeId=99&page=-3&keyword=x' })
+    expect(w.find('#browse-title').text()).toBe('전국 둘러보기')
+    const calls = vi.mocked(getContents).mock.calls.map(([params]) => params)
+    expect(calls).toEqual([{ page: 1 }])
+  })
+
+  it('목록에 없는 지역은 주소에서 지운다', async () => {
+    const { router } = await mountHome({ at: '/?sidoCode=99' })
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(getContents).toHaveBeenLastCalledWith({ page: 1 }, SIGNAL)
+  })
+
+  it('로그인 완료 표시는 조건을 바꿔도 남기고, 지워져도 목록을 다시 부르지 않는다', async () => {
+    const { w, router } = await mountHome({ at: '/?login=success' })
+    await w.findAll('[role="tab"]').find((t) => t.text() === '관광공사 정보').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ login: 'success', source: 'TOUR' })
+    const calls = vi.mocked(getContents).mock.calls.length
+    await router.replace({ path: '/', query: { source: 'TOUR' } }) // main.js가 표시를 지운다
+    await flushPromises()
+    expect(getContents).toHaveBeenCalledTimes(calls)
+  })
+
+  it('목록을 다시 부르는 동안 직전 높이를 지키고, 끝나면 푼다', async () => {
+    const { w } = await mountHome()
+    const box = w.find('#home-browse-results').element
+    Object.defineProperty(box, 'offsetHeight', { value: 940, configurable: true })
+    let respond
+    vi.mocked(getContents).mockReturnValueOnce(new Promise((r) => (respond = r)))
+    await w.findAll('[role="tab"]').find((t) => t.text() === '관광공사 정보').trigger('click')
+    await flushPromises()
+    expect(box.style.minHeight).toBe('940px')
+    expect(box.getAttribute('aria-busy')).toBe('true')
+    respond(pageOf([]))
+    await flushPromises()
+    expect(box.style.minHeight).toBe('')
+  })
+
+  it('불러오다가 화면을 떠나면 요청을 취소한다', async () => {
+    const { w, router } = await mountHome()
+    vi.mocked(getContents).mockReturnValue(new Promise(() => {}))
+    await w.findAll('[role="tab"]').find((t) => t.text() === '관광공사 정보').trigger('click')
+    await flushPromises()
+    const { signal } = vi.mocked(getContents).mock.calls.at(-1)[1]
+    expect(signal.aborted).toBe(false)
+    await router.push('/courses')
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
   })
 })

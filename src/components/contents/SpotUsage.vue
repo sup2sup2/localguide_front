@@ -1,7 +1,7 @@
 <script setup>
 // 이용 정보: 축제 기간, 주소, 유형마다 다른 관광공사 이용 정보, 전화, 홈페이지. 없는 항목은 줄을 만들지 않는다.
 import { computed, reactive, watch } from 'vue'
-import { formatDate, parseLocalDateTime } from '@/utils/format'
+import { formatDate, parseLocalDateTime, seoulNow } from '@/utils/format'
 import { extractFirstUrl, stripHtml } from '@/utils/text'
 import { phoneParts } from './phone'
 
@@ -25,7 +25,7 @@ const period = computed(() => {
   const start = parseLocalDateTime(startDate)
   const end = parseLocalDateTime(endDate)
   if (!start || !end) return null
-  const today = new Date()
+  const today = seoulNow()
   today.setHours(0, 0, 0, 0)
   const state = today < start ? '예정' : today > end ? '끝났어요' : '진행 중'
   const dates = startDate === endDate ? formatDate(start) : `${formatDate(start)} ~ ${formatDate(end)}`

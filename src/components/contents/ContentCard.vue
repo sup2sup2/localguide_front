@@ -4,7 +4,7 @@
 // - TOUR는 /places/:id, LOCAL은 /posts/:id로 간다. LOCAL은 좋아요·댓글 수도 보여 준다.
 // - 이미지는 장식(alt="")이다. 없거나 못 불러오면 틴트로 대신한다.
 import { computed, ref, watch } from 'vue'
-import { contentTypeName, SOURCE_TAG } from '@/utils/contentTypes'
+import { contentTypeName, isNotePhotoUrl, SOURCE_TAG } from '@/utils/contentTypes'
 
 const props = defineProps({
   /** ContentItem */
@@ -26,9 +26,8 @@ watch(
 const imageUrl = computed(() => {
   if (imageFailed.value) return ''
   const url = props.item.thumbnailUrl
-  // TOUR는 외부 주소, LOCAL은 파일 다운로드 API 경로(공개 글 사진은 로그인 없이 받는다)
-  const allowed = isLocal.value ? /^\/api\/v1\/files\/\d+\/download$/ : /^https?:\/\//i
-  return typeof url === 'string' && allowed.test(url) ? url : ''
+  if (isLocal.value) return isNotePhotoUrl(url) ? url : ''
+  return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : ''
 })
 
 const typeName = computed(() => contentTypeName(props.item.contentTypeId))

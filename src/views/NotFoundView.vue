@@ -24,7 +24,7 @@ import BaseButton from '@/components/common/BaseButton.vue'
   font-weight: 700;
   font-size: 64px;
   line-height: 1;
-  color: var(--c-tint-1);
+  color: var(--c-field-border); /* 큰 글자 대비 3:1 이상 */
 }
 
 .not-found__title {

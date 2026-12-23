@@ -21,10 +21,10 @@ const unreadText = computed(() => (unreadCount.value > 99 ? '99+' : String(unrea
 const navItems = [
   {
     to: '/',
-    label: '둘러보기',
-    match: (p) => p === '/' || ['/explore', '/places', '/posts'].some((base) => p.startsWith(base)),
+    label: '홈',
+    match: (p) => p === '/' || ['/explore', '/places'].some((base) => p.startsWith(base)),
   },
-  { to: '/courses', label: '산책 코스', match: (p) => p.startsWith('/courses') },
+  { to: '/courses', label: '마실 코스', match: (p) => ['/courses', '/posts'].some((base) => p.startsWith(base)) },
   { to: '/guides', label: '동네 투어', match: (p) => p.startsWith('/guides') },
   { to: '/chat', label: '채팅', match: (p) => p.startsWith('/chat'), badge: true },
 ]
@@ -191,6 +191,7 @@ const loginTo = computed(() => {
 }
 
 .app-header__nav {
+  position: relative; /* 가로로 넘칠 때 안쪽 .sr-only가 문서 폭을 늘리지 않게 한다 */
   display: flex;
   flex-wrap: wrap;
   gap: 4px 22px;
@@ -200,7 +201,9 @@ const loginTo = computed(() => {
 .app-header__link {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  min-width: 2em; /* 한 글자 메뉴(홈)도 두 글자 메뉴만큼 넓혀 누르기 쉽게 한다 */
   min-height: var(--tap);
   padding: 6px 0;
   color: var(--c-ink);
@@ -337,6 +340,23 @@ const loginTo = computed(() => {
   cursor: progress;
 }
 
+/* 좁은 화면에서는 로고 옆에 남는 만큼만 닉네임을 보여 계정 버튼이 아래 줄로 떨어지지 않게 한다 */
+@media (max-width: 800px) {
+  .user-menu,
+  .user-menu__name {
+    min-width: 0;
+  }
+
+  .user-menu__button {
+    max-width: 100%;
+  }
+
+  .user-menu__avatar,
+  .user-menu__caret {
+    flex: none;
+  }
+}
+
 @media (max-width: 640px) {
   .app-header__inner {
     padding-block: 10px 4px;
@@ -348,14 +368,44 @@ const loginTo = computed(() => {
     height: auto;
   }
 
+  .app-header__side {
+    flex: 1 1 0;
+    min-width: 84px; /* 로그인 버튼의 폭. 크게 확대해 이만큼도 안 남을 때만 아래 줄로 내린다 */
+    justify-content: flex-end;
+  }
+
   /* 메뉴는 로고·로그인 아래 줄로 내려 한 줄에 놓는다 */
   .app-header__nav {
     order: 3;
-    width: 100%;
+    /* 가로 스크롤 상자가 포커스 링(5px)을 자르지 않게 안쪽을 넓히고 자리는 그대로 둔다 */
+    width: calc(100% + 10px);
+    margin: -5px;
+    padding: 5px;
     gap: 0 20px;
     overflow-x: auto;
     flex-wrap: nowrap;
     white-space: nowrap;
+  }
+}
+
+/* 메뉴가 로고 옆에 놓이는 가장 좁은 폭: 닉네임이 길거나 채팅 배지가 붙어도 한 줄에 놓는다 */
+@media (min-width: 641px) and (max-width: 800px) {
+  .app-header__inner {
+    flex-wrap: nowrap;
+    column-gap: 16px;
+  }
+
+  .app-header__logo,
+  .app-header__nav {
+    flex: none;
+  }
+
+  .app-header__nav {
+    column-gap: 14px;
+  }
+
+  .app-header__side {
+    min-width: 0;
   }
 }
 

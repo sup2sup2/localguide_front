@@ -49,6 +49,9 @@ vi.mock('@/api/stomp', async () => {
 const emptyPage = vi.hoisted(() => ({ content: [], page: 1, size: 12, totalElements: 0, totalPages: 0 }))
 vi.mock('@/api/contents', () => ({ getContents: vi.fn(async () => emptyPage) }))
 vi.mock('@/api/regions', () => ({ getSido: vi.fn(async () => []), getSigungu: vi.fn(async () => []) }))
+// 코스·노트 상세는 불러오는 중인 채로 둔다
+vi.mock('@/api/courses', async (importOriginal) => ({ ...(await importOriginal()), getCourse: vi.fn(() => new Promise(() => {})) }))
+vi.mock('@/api/localPosts', async (importOriginal) => ({ ...(await importOriginal()), getLocalPost: vi.fn(() => new Promise(() => {})) }))
 vi.mock('@/api/tourSpots', async (importOriginal) => {
   const actual = await importOriginal()
   return {
@@ -163,8 +166,8 @@ describe('레이아웃', () => {
 
     expect(wrapper.find('a.skip-link').attributes('href')).toBe('#main')
     const nav = wrapper.find('nav[aria-label="주 메뉴"]')
-    expect(nav.findAll('a').map((a) => a.text())).toEqual(['둘러보기', '산책 코스', '동네 투어', '채팅'])
-    expect(nav.find('a[aria-current="page"]').text()).toBe('둘러보기')
+    expect(nav.findAll('a').map((a) => a.text())).toEqual(['홈', '마실 코스', '동네 투어', '채팅'])
+    expect(nav.find('a[aria-current="page"]').text()).toBe('홈')
     expect(wrapper.find('.app-header__login').text()).toBe('로그인')
     expect(wrapper.text()).toContain('한국관광공사 TourAPI')
   })
@@ -174,6 +177,15 @@ describe('레이아웃', () => {
     await mountAt('/courses/new')
     expect(router.currentRoute.value.path).toBe('/login')
     expect(router.currentRoute.value.query.redirect).toBe('/courses/new')
+  })
+
+  it('마실 코스는 비회원도 로그인 없이 산책 노트 목록으로 본다', async () => {
+    loggedOut()
+    const wrapper = await mountAt('/courses')
+    expect(router.currentRoute.value.fullPath).toBe('/courses')
+    expect(document.title).toBe('마실 코스 | Masil')
+    expect(wrapper.find('h1').text()).toBe('마실 코스')
+    expect(wrapper.find('h2').text()).toContain('현지인이 쓴 산책 노트')
   })
 
   it('로그인: 닉네임 메뉴(disclosure)와 채팅 안 읽음 배지', async () => {
@@ -222,8 +234,11 @@ describe('주 메뉴와 계정 메뉴', () => {
   })
 
   it.each([
-    ['/places/12', '둘러보기'],
-    ['/explore', '둘러보기'],
+    ['/places/12', '홈'],
+    ['/explore?source=LOCAL', '홈'],
+    ['/courses', '마실 코스'],
+    ['/courses/1', '마실 코스'],
+    ['/posts/1', '마실 코스'],
   ])('있는 주소(%s)에서는 해당 메뉴(%s)를 표시한다', async (path, label) => {
     loggedOut()
     const wrapper = await mountAt(path)
@@ -283,6 +298,22 @@ describe('화면 이동 때 포커스', () => {
     await router.push('/explore?contentTypeId=12')
     await flushPromises()
     expect(document.activeElement).toBe(loginLink)
+  })
+})
+
+describe('본문으로 건너뛰기', () => {
+  it('주소와 방문 기록을 바꾸지 않고 main으로 포커스와 화면 위치를 옮긴다', async () => {
+    loggedOut()
+    const wrapper = await mountAt('/explore?contentTypeId=12')
+    const main = document.getElementById('main')
+    main.scrollIntoView = vi.fn() // jsdom에는 없다
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    wrapper.find('a.skip-link').element.dispatchEvent(event)
+    await flushPromises()
+    expect(event.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(main)
+    expect(main.scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.fullPath).toBe('/explore?contentTypeId=12')
   })
 })
 

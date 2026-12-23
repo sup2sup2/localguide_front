@@ -120,6 +120,114 @@ describe('restoreScroll', () => {
   })
 })
 
+describe('브라우저가 위치를 옮길 때', () => {
+  // 앞 화면의 아래쪽에서 돌아와, 새로 그린 짧은 문서의 끝(539)으로 밀린 상태
+  function pushedToEnd() {
+    setHeight(VIEW + 539)
+    y = 539
+    restoreScroll({ left: 0, top: 2500 })
+    vi.advanceTimersByTime(100)
+    expect(y).toBe(539)
+  }
+  function listArrives() {
+    setBusy(false)
+    setHeight(6789)
+    vi.advanceTimersByTime(100)
+  }
+  const scrollEvent = () => window.dispatchEvent(new Event('scroll'))
+
+  it.each([
+    ['높이와 함께', 0],
+    ['높이보다 한 프레임 늦게', 16],
+  ])('위쪽이 늘어난 만큼 위치가 %s 늘어도 목록이 오면 원래 위치로 간다', (_name, delay) => {
+    pushedToEnd()
+    height += 88
+    vi.advanceTimersByTime(delay)
+    y += 88
+    scrollEvent()
+    vi.advanceTimersByTime(100)
+    listArrives()
+    expect(y).toBe(2500)
+  })
+
+  it('위쪽이 줄어든 만큼 올라가도 원래 위치로 간다', () => {
+    pushedToEnd()
+    height += 1000
+    vi.advanceTimersByTime(100)
+    height -= 60
+    y -= 60
+    scrollEvent()
+    vi.advanceTimersByTime(100)
+    listArrives()
+    expect(y).toBe(2500)
+  })
+
+  it('옮긴 뒤 위쪽이 늘어 밀려도 같은 위치를 지킨다', () => {
+    setBusy(false)
+    setHeight(5000)
+    restoreScroll({ left: 0, top: 2500 })
+    vi.advanceTimersByTime(100)
+    height += 300
+    y += 300
+    scrollEvent()
+    vi.advanceTimersByTime(50)
+    expect(y).toBe(2500)
+  })
+
+  it.each([
+    ['늘어난 높이보다 멀리', () => (y += 200)],
+    ['늘었는데 위로', () => (y -= 88)],
+  ])('높이가 바뀔 때라도 %s 움직였으면 사용자가 옮긴 것으로 본다', (_name, move) => {
+    pushedToEnd()
+    height += 88
+    move()
+    const at = y
+    scrollEvent()
+    listArrives()
+    expect(y).toBe(at)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('목록이 와서 여기서 옮긴 바로 뒤의 이동은 사용자가 옮긴 것으로 본다', () => {
+    pushedToEnd()
+    setBusy(false)
+    setHeight(6789)
+    vi.advanceTimersByTime(16)
+    expect(y).toBe(2500)
+    y += 20
+    scrollEvent()
+    vi.advanceTimersByTime(100)
+    expect(y).toBe(2520)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('높이가 바뀌고 잠시 지난 뒤의 이동은 작아도 사용자가 옮긴 것으로 본다', () => {
+    pushedToEnd()
+    height += 88
+    vi.advanceTimersByTime(80)
+    y += 40
+    const at = y
+    scrollEvent()
+    listArrives()
+    expect(y).toBe(at)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('높이가 바뀐 뒤 이어지는 스크롤은 사용자가 옮긴 것으로 본다', () => {
+    pushedToEnd()
+    height += 88
+    for (let i = 0; i < 5; i++) {
+      y += 20
+      scrollEvent()
+      vi.advanceTimersByTime(16)
+    }
+    const at = y
+    listArrives()
+    expect(y).toBe(at)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
 describe('되돌리기 전에 떠난 화면의 위치', () => {
   const SAVED = { left: 0, top: 2500 }
   const EARLY = { left: 0, top: 0 } // 덜 내려간 채 떠나 vue-router가 저장한 값

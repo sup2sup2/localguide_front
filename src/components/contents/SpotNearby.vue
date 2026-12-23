@@ -31,6 +31,12 @@ function toggle(id) {
   picked.value = picked.value.includes(id) ? picked.value.filter((p) => p !== id) : [...picked.value, id]
 }
 
+/** 받지 못한 사진 주소. 깨진 그림 대신 색 바탕만 보인다 */
+const failed = ref(new Set())
+function drop(url) {
+  failed.value = new Set(failed.value).add(url)
+}
+
 const courseLink = computed(() => ({ path: '/courses/new', query: { spotId: [props.spotId, ...picked.value] } }))
 </script>
 
@@ -43,14 +49,18 @@ const courseLink = computed(() => ({ path: '/courses/new', query: { spotId: [pro
       <ul class="nearby__list">
         <li v-for="near in group.spots" :key="near.spotId" class="nearby__item">
           <RouterLink :to="`/places/${encodeURIComponent(near.spotId)}`" class="nearby__link">
-            <img
-              :src="near.firstImage"
-              alt=""
-              class="nearby__photo"
-              loading="lazy"
-              decoding="async"
-              referrerpolicy="no-referrer"
-            />
+            <span class="nearby__photo">
+              <img
+                v-if="near.firstImage && !failed.has(near.firstImage)"
+                :src="near.firstImage"
+                alt=""
+                class="nearby__img"
+                loading="lazy"
+                decoding="async"
+                referrerpolicy="no-referrer"
+                @error="drop(near.firstImage)"
+              />
+            </span>
             <span class="nearby__name">{{ near.title }}</span>
           </RouterLink>
           <p class="nearby__meta">
@@ -121,6 +131,12 @@ const courseLink = computed(() => ({ path: '/courses/new', query: { spotId: [pro
   aspect-ratio: 4 / 3;
   border-radius: var(--r-md);
   background: var(--c-tint-1);
+  overflow: hidden;
+}
+
+.nearby__img {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
 }
 
