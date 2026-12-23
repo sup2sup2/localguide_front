@@ -14,6 +14,41 @@ afterEach(() => {
   while (mounted.length) mounted.pop().unmount()
 })
 
+describe('ChipGroup 한 줄로 밀어 보기(scrollable)', () => {
+  const rect = (left, width) => ({ left, right: left + width, width })
+  const options = ['전체', '관광지', '음식점'].map((label, value) => ({ label, value }))
+
+  it('고른 버튼이 가려져 있으면 옆으로만 밀고, 오른쪽에 더 있는 동안만 표시한다', async () => {
+    const w = track(mount(ChipGroup, { props: { options, modelValue: 0, label: '유형', scrollable: true } }))
+    const el = w.element
+    el.scrollIntoView = vi.fn()
+    Object.defineProperties(el, { clientWidth: { value: 300 }, scrollWidth: { value: 600 } })
+    el.getBoundingClientRect = () => rect(0, 300)
+    w.findAll('button').forEach((b, i) => {
+      b.element.getBoundingClientRect = () => rect(i * 250 - el.scrollLeft, 80)
+    })
+    await w.trigger('scroll')
+    expect(w.classes()).toContain('has-more')
+
+    await w.setProps({ modelValue: 2 })
+    expect(el.scrollLeft).toBe(328) // 오른쪽에 48px을 남긴다
+    await w.trigger('scroll')
+    expect(w.classes()).not.toContain('has-more')
+    expect(el.scrollIntoView).not.toHaveBeenCalled()
+
+    await w.setProps({ modelValue: 1 })
+    expect(el.scrollLeft).toBe(202)
+  })
+
+  it('켜지 않으면 밀지 않는다', async () => {
+    const w = track(mount(ChipGroup, { props: { options, modelValue: 0, label: '유형' } }))
+    w.element.getBoundingClientRect = () => rect(0, 10)
+    await w.setProps({ modelValue: 2 })
+    expect(w.element.scrollLeft).toBe(0)
+    expect(w.classes()).not.toContain('chip-group--scrollable')
+  })
+})
+
 describe('ChipGroup', () => {
   const OPTIONS = [
     { value: 'ALL', label: '전체' },

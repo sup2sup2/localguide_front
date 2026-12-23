@@ -33,8 +33,8 @@ afterEach(() => {
 describe('탭 제목', () => {
   it('화면을 옮기면 그 화면의 제목을 쓴다', async () => {
     expect(document.title).toBe('관광지 정보 | Masil')
-    await router.push('/explore')
-    expect(document.title).toBe('둘러보기 | Masil')
+    await router.push('/courses')
+    expect(document.title).toBe('마실 코스 | Masil')
   })
 
   it('첫 화면이 홈이어도 제목을 넣는다', async () => {
@@ -46,7 +46,7 @@ describe('탭 제목', () => {
   it('이동을 취소하면 지금 제목을 그대로 둔다', async () => {
     document.title = '경복궁 | Masil'
     router.beforeEach(() => false)
-    await router.push('/explore')
+    await router.push('/courses')
     expect(router.currentRoute.value.path).toBe('/places/1')
     expect(document.title).toBe('경복궁 | Masil')
   })
@@ -65,8 +65,8 @@ describe('스크롤', () => {
   const at = (path) => router.resolve(path)
 
   it('저장된 위치는 내용이 그려진 뒤 옮기도록 맡긴다', async () => {
-    expect(behave(at('/explore'), at('/places/1'), { left: 0, top: 900 })).toBe(false)
-    expect(enterEntry).toHaveBeenLastCalledWith('/explore', { left: 0, top: 900 })
+    expect(behave(at('/courses'), at('/places/1'), { left: 0, top: 900 })).toBe(false)
+    expect(enterEntry).toHaveBeenLastCalledWith('/courses', { left: 0, top: 900 })
     expect(restoreScroll).toHaveBeenCalledWith({ left: 0, top: 900 })
   })
 
@@ -78,21 +78,21 @@ describe('스크롤', () => {
 
   it('이동을 시작할 때와 새로고침할 때 떠날 준비를 하고, 같은 주소로 다시 가면 화면이 바뀐 것으로 보지 않는다', async () => {
     vi.mocked(beginLeave).mockClear()
-    await router.push('/explore')
+    await router.push('/courses')
     expect(beginLeave).toHaveBeenCalledTimes(1)
     window.dispatchEvent(new Event('pagehide'))
     expect(saveOnPageHide).toHaveBeenCalled()
 
     vi.mocked(enterEntry).mockClear()
-    await router.push('/explore')
+    await router.push('/courses')
     await Promise.resolve()
     expect(enterEntry).not.toHaveBeenCalled()
   })
 
   it('새 화면은 맨 위, 쿼리만 바뀌면 그대로, 해시는 그 자리로 간다', () => {
-    expect(behave(at('/explore'), at('/'), null)).toEqual({ top: 0 })
-    expect(behave(at('/explore?page=2'), at('/explore'), null)).toBe(false)
-    expect(behave(at('/explore#main'), at('/explore'), null)).toMatchObject({ el: '#main', behavior: 'smooth' })
+    expect(behave(at('/courses'), at('/'), null)).toEqual({ top: 0 })
+    expect(behave(at('/courses?page=2'), at('/courses'), null)).toBe(false)
+    expect(behave(at('/courses#main'), at('/courses'), null)).toMatchObject({ el: '#main', behavior: 'smooth' })
     expect(behave(at('/me#courses'), at('/courses/1'), null)).toEqual({ el: '#courses', top: 24, behavior: 'auto' })
     expect(restoreScroll).not.toHaveBeenCalled()
   })

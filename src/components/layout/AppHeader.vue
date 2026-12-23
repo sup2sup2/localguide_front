@@ -22,7 +22,7 @@ const navItems = [
   {
     to: '/',
     label: '홈',
-    match: (p) => p === '/' || ['/explore', '/places'].some((base) => p.startsWith(base)),
+    match: (p) => p === '/' || p.startsWith('/places'),
   },
   { to: '/courses', label: '마실 코스', match: (p) => ['/courses', '/posts'].some((base) => p.startsWith(base)) },
   { to: '/guides', label: '동네 투어', match: (p) => p.startsWith('/guides') },

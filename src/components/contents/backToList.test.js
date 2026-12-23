@@ -34,7 +34,7 @@ beforeEach(async () => {
   vi.resetModules() // 기억한 목록을 비운다
   const { useBackToList, useBackToDetail } = await import('./backToList')
   const Detail = {
-    setup: () => ({ back: useBackToList('/explore?source=LOCAL') }),
+    setup: () => ({ back: useBackToList('/?source=LOCAL') }),
     template: '<button @click="back">목록으로</button>',
   }
   const Tour = {
@@ -49,7 +49,7 @@ beforeEach(async () => {
   router = createRouter({
     history: createWebHistory(),
     routes: [
-      ...['/start', '/', '/explore', '/me', '/admin/contents', '/courses', '/guides'].map((p) => ({ path: p, component: Blank })),
+      ...['/start', '/', '/me', '/admin/contents', '/courses', '/guides'].map((p) => ({ path: p, component: Blank })),
       { path: '/posts/:id', component: Detail },
       { path: '/posts/:id/edit', component: Edit },
       { path: '/guides/:id', component: Tour },
@@ -67,7 +67,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it.each(['/', '/explore?page=3&sort=title', '/courses?page=2', '/me', '/admin/contents?tab=post'])(
+it.each(['/', '/?page=3&sort=title', '/courses?page=2', '/me', '/admin/contents?tab=post'])(
   '%s에서 왔으면 새로 이동하지 않고 그 기록으로 되돌아간다',
   async (list) => {
     await router.push(list)
@@ -80,19 +80,19 @@ it.each(['/', '/explore?page=3&sort=title', '/courses?page=2', '/me', '/admin/co
 )
 
 it('두 번 눌러도 목록에서 멈춘다', async () => {
-  await router.push('/explore?page=3')
+  await router.push('/?page=3')
   await router.push('/posts/1')
   const go = vi.spyOn(router, 'go')
   const button = wrapper.find('button')
   button.trigger('click')
   button.trigger('click')
   await settle()
-  expect(path()).toBe('/explore?page=3')
+  expect(path()).toBe('/?page=3')
   expect(go).toHaveBeenCalledTimes(1)
 })
 
 it.each([
-  ['뒤로 가다가', '/explore?page=3'],
+  ['뒤로 가다가', '/?page=3'],
   ['새로 이동하다가', '/guides'],
 ])('%s 목록 화면을 불러오지 못했어도 다시 누르면 이동한다', async (_, from) => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -109,11 +109,11 @@ it.each([
   expect(path()).toBe('/posts/1')
   broken = false
   await back()
-  expect(path()).toBe(from === '/guides' ? '/explore?source=LOCAL' : from)
+  expect(path()).toBe(from === '/guides' ? '/?source=LOCAL' : from)
 })
 
 it('다른 문서로 떠났다가 앞으로 가기로 되살아나도 다시 눌린다', async () => {
-  await router.push('/explore?page=3')
+  await router.push('/?page=3')
   await router.push('/posts/1')
   const go = vi.spyOn(router, 'go').mockImplementation(() => {}) // 라우터에는 아무 일도 알려지지 않는다
   const button = wrapper.find('button')
@@ -124,7 +124,7 @@ it('다른 문서로 떠났다가 앞으로 가기로 되살아나도 다시 눌
 })
 
 it('이동이 시작되지 않은 채 3초가 지나면 다시 눌린다(브라우저에서 불러오기를 중지한 경우)', async () => {
-  await router.push('/explore?page=3')
+  await router.push('/?page=3')
   await router.push('/posts/1')
   vi.useFakeTimers()
   try {
@@ -143,12 +143,12 @@ it('이동이 시작되지 않은 채 3초가 지나면 다시 눌린다(브라�
 })
 
 it('주소가 이미 목록이면 화면 파일이 늦게 와도 다시 뒤로 가지 않는다', async () => {
-  await router.push('/explore?page=3')
+  await router.push('/?page=3')
   await router.push('/posts/1')
   vi.useFakeTimers()
   try {
     const go = vi.spyOn(router, 'go').mockImplementation(() => {
-      window.history.replaceState(window.history.state, '', '/explore?page=3')
+      window.history.replaceState(window.history.state, '', '/?page=3')
     })
     const button = wrapper.find('button')
     await button.trigger('click')
@@ -161,59 +161,59 @@ it('주소가 이미 목록이면 화면 파일이 늦게 와도 다시 뒤로 �
 })
 
 it('이동이 취소됐어도 다시 누르면 이동한다', async () => {
-  await router.push('/explore?page=3')
+  await router.push('/?page=3')
   await router.push('/posts/1')
   const allow = router.beforeEach(() => false)
   await back()
   expect(path()).toBe('/posts/1')
   allow()
   await back()
-  expect(path()).toBe('/explore?page=3')
+  expect(path()).toBe('/?page=3')
 })
 
 it.each([1, 2, 3, 4])('기록이 %i칸이면 자리 번호와 관계없이 그만큼만 뒤로 간다', async (extra) => {
-  await router.push('/explore?page=3')
+  await router.push('/?page=3')
   await router.push('/posts/1')
   // 본문으로 건너뛰기를 거듭 쓰면 브라우저 기록은 한 칸인데 vue-router의 자리 번호는 계속 늘어난다
   window.history.replaceState({ ...window.history.state, back: '/posts/1#main', position: 50 + extra }, '')
-  stubEntries('/start', '/explore?page=3', '/posts/1', ...Array(extra - 1).fill('/posts/1#main'))
+  stubEntries('/start', '/?page=3', '/posts/1', ...Array(extra - 1).fill('/posts/1#main'))
   const go = vi.spyOn(router, 'go').mockImplementation(() => {})
   await wrapper.find('button').trigger('click')
   expect(go.mock.calls).toEqual([[-extra]])
 })
 
 it('고치기와 건너뛰기를 거쳤어도 목록 기록까지 되돌아간다', async () => {
-  await router.push('/explore?page=3')
+  await router.push('/?page=3')
   await router.push('/posts/1')
   await router.push('/posts/1/edit')
   await router.push('/posts/1')
-  stubEntries('/explore?page=3', '/posts/1', '/posts/1/edit', '/posts/1')
+  stubEntries('/?page=3', '/posts/1', '/posts/1/edit', '/posts/1')
   const push = vi.spyOn(router, 'push')
   await back()
-  expect(path()).toBe('/explore?page=3')
+  expect(path()).toBe('/?page=3')
   expect(push).not.toHaveBeenCalled()
 })
 
 it('기록을 확실히 알 수 없으면 들어온 목록의 주소로 이동한다', async () => {
-  await router.push('/explore?page=3')
+  await router.push('/?page=3')
   await router.push('/posts/1')
   await router.push('/posts/1/edit')
   await router.push('/posts/1')
   const go = vi.spyOn(router, 'go')
   await back()
-  expect(path()).toBe('/explore?page=3')
+  expect(path()).toBe('/?page=3')
   expect(go).not.toHaveBeenCalled()
 })
 
 it('직접 들어왔거나 목록이 아닌 화면에서 왔으면 기본 목록으로 간다', async () => {
   await router.push('/posts/1')
   await back()
-  expect(path()).toBe('/explore?source=LOCAL')
+  expect(path()).toBe('/?source=LOCAL')
   await router.push('/guides')
   await router.push('/posts/2')
-  stubEntries('/explore', '/guides', '/posts/2')
+  stubEntries('/', '/guides', '/posts/2')
   await back()
-  expect(path()).toBe('/explore?source=LOCAL')
+  expect(path()).toBe('/?source=LOCAL')
 })
 
 describe('목록을 정해 준 상세(투어)', () => {
@@ -238,14 +238,14 @@ describe('목록을 정해 준 상세(투어)', () => {
     await router.push('/guides?page=2')
     await router.push('/posts/1')
     await back()
-    expect(path()).toBe('/explore?source=LOCAL')
+    expect(path()).toBe('/?source=LOCAL')
   })
 })
 
 describe('고치기를 끝내고 상세로', () => {
   /** 목록 → 상세 → 고치기 */
   async function openEdit(detail = '/posts/1') {
-    await router.push('/explore?page=3')
+    await router.push('/?page=3')
     await router.push(detail)
     await router.push('/posts/1/edit')
   }
@@ -259,7 +259,7 @@ describe('고치기를 끝내고 상세로', () => {
     expect(replace).not.toHaveBeenCalled()
     router.back()
     await settle()
-    expect(path()).toBe('/explore?page=3')
+    expect(path()).toBe('/?page=3')
   })
 
   it('저장한 뒤 "목록으로"를 누르면 새로 이동하지 않고 목록 기록으로 돌아간다', async () => {
@@ -268,7 +268,7 @@ describe('고치기를 끝내고 상세로', () => {
     await settle()
     const push = vi.spyOn(router, 'push')
     await back()
-    expect(path()).toBe('/explore?page=3')
+    expect(path()).toBe('/?page=3')
     expect(push).not.toHaveBeenCalled()
   })
 
@@ -313,7 +313,7 @@ describe('고치기를 끝내고 상세로', () => {
 
   it('고치기 기록이 겹쳤으면 실제 기록을 보고 상세까지 돌아간다', async () => {
     await openEdit()
-    stubEntries('/explore?page=3', '/posts/1', '/posts/1/edit', '/posts/1/edit#x')
+    stubEntries('/?page=3', '/posts/1', '/posts/1/edit', '/posts/1/edit#x')
     const go = vi.spyOn(router, 'go').mockImplementation(() => {})
     edit.toDetail('/posts/1')
     expect(go.mock.calls).toEqual([[-2]])
@@ -346,6 +346,6 @@ describe('고치기를 끝내고 상세로', () => {
     expect(path()).toBe('/posts/1')
     router.back()
     await settle()
-    expect(path()).toBe('/explore?page=3')
+    expect(path()).toBe('/?page=3')
   })
 })

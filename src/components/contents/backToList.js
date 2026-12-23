@@ -2,7 +2,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 /** 상세로 들어가는 링크가 있는 목록 화면. 상세로 가는 링크를 다른 화면에 더하면 여기에도 넣는다. */
 // 투어 목록은 넣지 않는다. 투어 상세의 버튼은 "투어 목록으로"라 다른 목록에서 왔어도 그곳으로만 가야 한다(lists).
-const LIST_PATHS = ['/', '/explore', '/courses', '/me', '/admin/contents']
+const LIST_PATHS = ['/', '/courses', '/me', '/admin/contents']
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, '')
 
 /** 누른 뒤 이만큼 지나도 주소가 그대로면 떠나지 못한 것으로 보고 다시 누를 수 있게 한다 */

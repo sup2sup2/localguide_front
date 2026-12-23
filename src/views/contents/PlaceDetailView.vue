@@ -25,7 +25,7 @@ const props = defineProps({
   spotId: { type: String, required: true },
 })
 
-const goBack = useBackToList('/explore')
+const goBack = useBackToList('/')
 const auth = useAuthStore()
 
 // 응답이 어느 장소의 것인지 함께 보관한다(주소의 spotId가 바뀌는 경우)
@@ -136,8 +136,8 @@ watch(
     <template v-if="notFound">
       <div class="place__missing">
         <h1 class="place__title">찾는 장소가 없어요</h1>
-        <p class="place__missing-desc">주소가 바뀌었거나 더 이상 보여 주지 않는 장소예요. 둘러보기에서 다시 골라 주세요.</p>
-        <BaseButton class="place__missing-action" to="/explore">둘러보기로 가기</BaseButton>
+        <p class="place__missing-desc">주소가 바뀌었거나 더 이상 보여 주지 않는 장소예요. 홈에서 다시 골라 주세요.</p>
+        <BaseButton class="place__missing-action" to="/">홈으로 가기</BaseButton>
       </div>
     </template>
 

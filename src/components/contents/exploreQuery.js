@@ -1,4 +1,4 @@
-// 둘러보기 조건 ↔ URL 쿼리.
+// 홈과 마실 코스의 목록 조건 ↔ URL 쿼리.
 // 기본값은 쿼리에서 빼고, 모르는 값·범위 밖 값은 기본값으로 보정한다.
 import { CONTENT_TYPES } from '@/utils/contentTypes'
 

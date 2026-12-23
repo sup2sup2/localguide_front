@@ -14,12 +14,6 @@ const routes = [
     meta: { title: '' },
   },
   {
-    path: '/explore',
-    name: 'explore',
-    component: lazyView(() => import('@/views/contents/ExploreView.vue')),
-    meta: { title: '둘러보기' },
-  },
-  {
     path: '/places/:spotId',
     name: 'place-detail',
     component: lazyView(() => import('@/views/contents/PlaceDetailView.vue')),
