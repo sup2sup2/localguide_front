@@ -44,13 +44,35 @@ export function parseLocalDateTime(value) {
   if (m) {
     const [, y, mo, d, h = '0', mi = '0', s = '0'] = m
     const date = new Date(+y, +mo - 1, +d, +h, +mi, +s)
+    if (+y < 100) date.setFullYear(+y, +mo - 1, +d) // Date는 0~99년을 1900년대로 읽는다
     return Number.isNaN(date.getTime()) ? null : date
   }
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-const pad = (n) => String(n).padStart(2, '0')
+const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000
+
+/**
+ * 지금의 한국 시각을 로컬 시각으로 가진 Date. 서버 시각은 시간대 없는 한국 시각이므로,
+ * parseLocalDateTime으로 읽은 값과 비교할 "지금"이나 "오늘"은 new Date() 대신 이것을 쓴다.
+ * 실제 시점이 아니므로 다른 시점과 비교하거나 서버에 UTC로 보내지 않는다.
+ * @returns {Date}
+ */
+export function seoulNow() {
+  const d = new Date(Date.now() + SEOUL_OFFSET_MS) // 한국은 서머타임이 없다
+  return new Date(
+    d.getUTCFullYear(),
+    d.getUTCMonth(),
+    d.getUTCDate(),
+    d.getUTCHours(),
+    d.getUTCMinutes(),
+    d.getUTCSeconds(),
+    d.getUTCMilliseconds(),
+  )
+}
+
+const pad = (n, length = 2) => String(n).padStart(length, '0')
 
 /**
  * "2026.12.20"
@@ -90,7 +112,7 @@ export function formatDateTime(value) {
 export function toLocalIsoString(date) {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return ''
   return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
     `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
   )
 }

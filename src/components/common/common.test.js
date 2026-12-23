@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import ChipGroup from './ChipGroup.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import LoadingBlock from './LoadingBlock.vue'
@@ -143,6 +143,52 @@ describe('ConfirmDialog', () => {
     await browserForceClose(w)
     expect(w.emitted('cancel')).toBeUndefined()
     expect(w.emitted('update:open')).toEqual([[false]])
+  })
+
+  // 포인터 누름. 연 때부터 ms 뒤에 눌렀다. jsdom의 timeStamp는 performance.now()와 기준이 달라 직접 정한다
+  function pointer(el, opened, ms) {
+    const at = (type) => {
+      const e = new MouseEvent(type, { detail: 1, bubbles: true, cancelable: true })
+      Object.defineProperty(e, 'timeStamp', { value: opened + ms })
+      el.dispatchEvent(e)
+    }
+    for (const type of ['mousedown', 'mouseup', 'click']) at(type)
+  }
+
+  it('연 직후 두 번째 누름은 확인도 취소도 바깥 누르기도 하지 않고, 포커스는 취소 버튼에 둔다', async () => {
+    let now = 1000
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const w = mountDialog()
+    await flushPromises()
+    const [cancel, confirm] = w.findAll('button').map((b) => b.element)
+    now = 1150
+    confirm.focus()
+    for (const el of [confirm, cancel, w.find('dialog').element]) pointer(el, 1000, 150)
+    expect(w.emitted()).not.toHaveProperty('confirm')
+    expect(w.emitted()).not.toHaveProperty('cancel')
+    expect(document.activeElement).toBe(cancel)
+    now = 3000
+    pointer(confirm, 1000, 2000)
+    expect(w.emitted('confirm')).toHaveLength(1)
+
+    // 닫았다가 다시 열면 처음부터 다시 센다
+    await w.setProps({ open: false })
+    now = 5000
+    await w.setProps({ open: true })
+    await flushPromises()
+    pointer(confirm, 5000, 150)
+    expect(w.emitted('confirm')).toHaveLength(1)
+    clock.mockRestore()
+  })
+
+  it('키보드(detail 0)로는 연 직후에도 확인하고 취소할 수 있다', async () => {
+    const w = mountDialog()
+    await flushPromises()
+    const [cancel, confirm] = w.findAll('button')
+    await confirm.trigger('click')
+    expect(w.emitted('confirm')).toHaveLength(1)
+    await cancel.trigger('click')
+    expect(w.emitted('cancel')).toHaveLength(1)
   })
 
   it('누른 곳과 뗀 곳이 모두 바깥일 때만 닫는다', async () => {

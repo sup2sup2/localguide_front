@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   formatDate,
   formatDateTime,
@@ -6,6 +6,7 @@ import {
   formatDuration,
   formatTime,
   parseLocalDateTime,
+  seoulNow,
   toLocalIsoString,
 } from './format'
 
@@ -79,5 +80,37 @@ describe('날짜', () => {
     expect(toLocalIsoString(new Date(2026, 0, 5, 7, 3, 9))).toBe('2026-01-05T07:03:09')
     expect(toLocalIsoString(parseLocalDateTime('2026-12-20T09:00:00'))).toBe('2026-12-20T09:00:00')
     expect(toLocalIsoString(new Date('x'))).toBe('')
+  })
+})
+
+describe('연도를 치는 중인 값', () => {
+  it.each(['0002-12-20T09:00:00', '0099-01-01T00:00:00', '0020-02-29T00:00:00', '0202-12-20T09:00:00'])('%s을 1900년대로 바꾸지 않는다', (value) => {
+    expect(toLocalIsoString(parseLocalDateTime(value))).toBe(value)
+  })
+})
+
+describe('seoulNow', () => {
+  const zone = process.env.TZ
+  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }))
+  afterEach(() => {
+    vi.useRealTimers()
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  })
+
+  describe.each(['Asia/Seoul', 'UTC', 'America/New_York', 'Pacific/Auckland'])('기기 시간대 %s', (tz) => {
+    beforeEach(() => {
+      process.env.TZ = tz
+    })
+
+    it.each([
+      ['2026-12-22T15:30:00Z', '2026-12-23T00:30:00'],
+      ['2026-12-31T14:59:59Z', '2026-12-31T23:59:59'],
+      ['2026-07-01T03:00:00Z', '2026-07-01T12:00:00'],
+      ['2026-11-01T06:30:00Z', '2026-11-01T15:30:00'], // 뉴욕의 서머타임이 끝난 날
+    ])('%s는 한국 시각 %s', (instant, expected) => {
+      vi.setSystemTime(new Date(instant))
+      expect(toLocalIsoString(seoulNow())).toBe(expected)
+    })
   })
 })

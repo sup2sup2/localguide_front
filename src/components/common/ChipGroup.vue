@@ -104,7 +104,7 @@ function tabIndexOf(opt, index) {
 .chip-group--tabs .chip {
   padding: 0 16px;
   border-radius: 22px;
-  border: 1px solid var(--c-line-strong);
+  border: 1px solid var(--c-field-border); /* 흰 바탕 3.79:1, sage 3.37:1 (비글자 대비 3:1) */
   background: var(--c-white);
   color: var(--c-ink);
   font-weight: 500;
@@ -123,8 +123,8 @@ function tabIndexOf(opt, index) {
   gap: 8px;
 }
 .chip-group--chips .chip {
-  padding: 0 14px;
-  border: 0;
+  padding: 0 13px;
+  border: 1px solid var(--c-field-border); /* 바탕끼리는 1.1:1이라 고르는 버튼의 경계가 보이지 않는다 */
   border-radius: var(--r-sm);
   background: var(--c-chip);
   color: var(--c-ink);
@@ -135,6 +135,7 @@ function tabIndexOf(opt, index) {
 }
 .chip-group--chips .chip.is-on {
   background: var(--c-ink);
+  border-color: var(--c-ink);
   color: var(--c-white);
   font-weight: 700;
 }
