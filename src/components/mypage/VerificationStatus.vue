@@ -1,7 +1,7 @@
 <script setup>
 // 현지인 인증 상태 요약. 마이페이지 카드와 인증 화면 위쪽에서 함께 쓴다.
 import { computed } from 'vue'
-import { formatDate } from '@/utils/format'
+import { formatDate, seoulNow } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
 import { daysLeft, regionNameOf, verificationState } from './verification'
 
@@ -17,7 +17,7 @@ const props = defineProps({
 const state = computed(() => verificationState(props.verification))
 const region = computed(() => regionNameOf(props.verification))
 const until = computed(() => formatDate(props.verification?.expiresAt))
-const left = computed(() => daysLeft(props.verification?.expiresAt, props.now ?? new Date()))
+const left = computed(() => daysLeft(props.verification?.expiresAt, props.now ?? seoulNow()))
 </script>
 
 <template>

@@ -1,6 +1,10 @@
-import { parseLocalDateTime } from '@/utils/format'
+import { parseLocalDateTime, seoulNow } from '@/utils/format'
 
 const DAY_MS = 24 * 60 * 60 * 1000
+
+/** 기기의 서머타임이 하루 길이를 바꾸지 않게, 보이는 날짜와 시각만으로 잰 값(ms) */
+const wallClock = (d) =>
+  Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds())
 
 /**
  * 인증 상태를 하나로 정리한다.
@@ -31,9 +35,9 @@ export function regionNameOf(v) {
  * @param {string|null|undefined} expiresAt
  * @param {Date} [now]
  */
-export function daysLeft(expiresAt, now = new Date()) {
+export function daysLeft(expiresAt, now = seoulNow()) {
   const end = parseLocalDateTime(expiresAt)
   if (!end) return 0
-  const diff = end.getTime() - now.getTime()
+  const diff = wallClock(end) - wallClock(now)
   return diff > 0 ? Math.ceil(diff / DAY_MS) : 0
 }

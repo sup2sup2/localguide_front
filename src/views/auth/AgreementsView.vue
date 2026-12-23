@@ -44,8 +44,10 @@ async function showError(e) {
   errorBox.value?.$el?.focus?.()
 }
 
+// 로그인하러 떠날 때 보관한 주소를 이어 준다. 그냥 가면 다시 로그인할 때 지워진다
 function goLogin() {
-  router.push('/login')
+  const saved = auth.consumeLoginRedirect()
+  router.push(saved && saved !== '/' ? { path: '/login', query: { redirect: saved } } : '/login')
 }
 
 async function join() {
