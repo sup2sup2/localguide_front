@@ -84,6 +84,32 @@ describe('관리자 판별', () => {
     expect(admin.status).toBe('denied')
   })
 
+  it('판별하며 받은 회원 목록은 5초 안에 한 번만 돌려준다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1000 })
+    try {
+      const page = { content: [], totalElements: 3 }
+      vi.mocked(getAdminUsers).mockResolvedValue(page)
+      expect(admin.takeCheckedUsers()).toBe(null)
+      await admin.check()
+      vi.setSystemTime(5999)
+      expect(admin.takeCheckedUsers()).toEqual(page)
+      expect(admin.takeCheckedUsers()).toBe(null)
+
+      auth.user = member('2')
+      await admin.check()
+      vi.setSystemTime(10999)
+      expect(admin.takeCheckedUsers()).toBe(null)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('판별하며 받은 회원 목록은 회원이 바뀌면 버린다', async () => {
+    await admin.check()
+    auth.user = member('2')
+    expect(admin.takeCheckedUsers()).toBe(null)
+  })
+
   it('작업 중 403을 받으면 권한 없음으로 바꾸되, 이전 계정의 403은 무시한다', async () => {
     await admin.check()
     const old = deferred()

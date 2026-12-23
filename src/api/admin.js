@@ -87,13 +87,14 @@ export function getHiddenContents(type, params = {}) {
 }
 
 /**
- * 숨김과 복구를 뒤집는다(토글). 결과는 요청 의도가 아니라 응답의 hidden으로 판단한다.
+ * 숨기거나(true) 복구한다(false). 이미 그 상태여도 성공하므로 다시 보내도 결과가 같다.
  * @param {AdminContentType} type
  * @param {string} id
+ * @param {boolean} hidden
  * @returns {Promise<{contentType: AdminContentType, id: string, hidden: boolean}>}
  */
-export function toggleContentHidden(type, id) {
-  return http.patch(`${contentPath(type, id)}/hide`)
+export function setContentHidden(type, id, hidden) {
+  return http.patch(`${contentPath(type, id)}/hide`, { hidden })
 }
 
 /** 영구 삭제. @param {AdminContentType} type @param {string} id @returns {Promise<null>} */

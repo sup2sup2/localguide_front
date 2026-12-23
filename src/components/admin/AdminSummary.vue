@@ -11,7 +11,10 @@ import { SYNC_STATUS_LABELS, formatCount, labelOf } from './adminModel'
 
 const admin = useAdminStore()
 
-const users = useLoader(() => admin.guard(() => getAdminUsers({ page: 1, size: 1 })))
+// 처음에는 관리자인지 확인하며 막 받은 응답을 쓴다
+const users = useLoader(
+  async () => admin.takeCheckedUsers() ?? admin.guard(() => getAdminUsers({ page: 1, size: 1 })),
+)
 const verified = useLoader(() =>
   admin.guard(() => getAdminUsers({ verificationStatus: 'VERIFIED', page: 1, size: 1 })),
 )
@@ -33,11 +36,14 @@ const cards = computed(() => [
   },
 ])
 
-function load() {
-  cards.value.forEach((c) => c.loader.load())
+/** @param {{sync?: boolean}} [options] sync가 false면 최근 동기화는 빼고 불러온다 */
+function load({ sync = true } = {}) {
+  cards.value.forEach((c) => {
+    if (sync || c.loader !== syncs) c.loader.load()
+  })
 }
 
-onMounted(load)
+onMounted(() => load())
 defineExpose({ load })
 </script>
 
