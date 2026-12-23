@@ -4,12 +4,16 @@ import { compactParams } from './params'
 /** 대화 요약은 서버가 AI를 기다려 최대 50초쯤 걸리므로 이 요청만 60초까지 기다린다. */
 export const CHAT_SUMMARY_TIMEOUT = 60000
 
+/** 남은 횟수는 곁들이는 안내라, 늦으면 기다리지 않고 숫자 없이 보인다. */
+export const CHAT_SUMMARY_USAGE_TIMEOUT = 5000
+
 /**
  * @typedef {Object} Room
  * @property {string} roomId
  * @property {'DIRECT'|'GROUP'} roomType
  * @property {string} title
  * @property {string|null} recruitId
+ * @property {string|null} [recruitTitle] 문의한 모집의 제목
  * @property {boolean} readOnly
  * @property {{userId: string|null, nickname: string}|null} otherUser DIRECT만. 탈퇴 시 userId null
  * @property {{messageId: string, messageType: string, preview: string, senderId: string|null, senderNickname: string|null, createdAt: string}|null} lastMessage
@@ -26,6 +30,11 @@ export const CHAT_SUMMARY_TIMEOUT = 60000
  * @property {string|null} content
  * @property {{fileId: string, originalName: string, contentType: string, fileSize: number}|null} file
  * @property {string} createdAt
+ *
+ * @typedef {Object} SummaryUsage 오늘 대화 요약을 몇 번 더 만들 수 있는지
+ * @property {number} dailyLimit 회원마다 하루에 만들 수 있는 횟수
+ * @property {number} remaining 내게 남은 횟수
+ * @property {'AVAILABLE'|'USER_LIMIT'|'SERVER_LIMIT'|'BUSY'} status 새로 만들 수 있는지. 못 만들면 그 이유
  */
 
 /** 내 채팅방 목록(최근 활동순). @returns {Promise<Room[]>} */
@@ -68,11 +77,22 @@ export function markRead(roomId, lastReadMessageId) {
  * 최근 메시지(최대 300개)를 AI로 요약한다(회원, 하루 10번).
  * @param {string} roomId
  * @param {{signal?: AbortSignal}} [options]
- * @returns {Promise<{summary: string|null, decisions: string[], openQuestions: string[], messageCount: number, hasOlder: boolean, createdAt: string}>}
- *   요약할 글이 없으면 summary=null, messageCount=0. hasOlder면 더 오래된 메시지는 빠졌다
+ * @returns {Promise<{summary: string|null, decisions: string[], openQuestions: string[], messageCount: number, hasOlder: boolean, createdAt: string, reused: boolean, usage: SummaryUsage}>}
+ *   요약할 글이 없으면 summary=null, messageCount=0. hasOlder면 더 오래된 메시지는 빠졌다.
+ *   reused면 대화가 그대로라 앞서 만든 요약이고 횟수가 줄지 않았다. usage는 이 요청까지 반영한 값이다
  */
 export function summarizeRoom(roomId, { signal } = {}) {
   return http.post(`/chat/rooms/${encodeURIComponent(roomId)}/summary`, null, { signal, timeout: CHAT_SUMMARY_TIMEOUT })
+}
+
+/**
+ * 오늘 대화 요약을 몇 번 더 만들 수 있는지 본다. 횟수는 줄지 않는다.
+ * @param {string} roomId
+ * @param {{signal?: AbortSignal}} [options]
+ * @returns {Promise<SummaryUsage>}
+ */
+export function getSummaryUsage(roomId, { signal } = {}) {
+  return http.get(`/chat/rooms/${encodeURIComponent(roomId)}/summary/usage`, { signal, timeout: CHAT_SUMMARY_USAGE_TIMEOUT })
 }
 
 /**

@@ -1,5 +1,6 @@
 <script setup>
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
+import { textLength } from '@/components/courses/courseModel'
 import { CHAT_FILE_ACCEPT, MAX_MESSAGE_LENGTH } from './chatUtils'
 
 // 메시지 입력창. Enter로 보내고 Shift+Enter로 줄을 바꾼다. 한글 조합 중 Enter는 무시한다.
@@ -9,6 +10,8 @@ const props = defineProps({
   readOnly: { type: Boolean, default: false },
   /** 실시간 연결 상태. 연결되지 않았으면 보내기·첨부를 막는다(글은 계속 쓸 수 있다) */
   connection: { type: String, default: 'connected' },
+  /** 연결 상태 말고 보낼 수 없는 이유(로그아웃, 방 구독 거부, 전달 확인 중). 연결 상태보다 먼저 보인다 */
+  blockedReason: { type: String, default: '' },
   /** 보낸 메시지가 돌아오기를 기다리는 중 */
   sending: { type: Boolean, default: false },
   /** 올리는 중인 파일 {name, progress(0~1)} */
@@ -25,14 +28,15 @@ const reasonId = `chat-reason-${uid}`
 const textarea = ref(null)
 const fileInput = ref(null)
 
-// 양 끝 공백은 지우고 보내므로 글자 수도 지운 뒤에 센다
-const length = computed(() => props.modelValue.trim().length)
+// 양 끝 공백은 지우고 보내므로 글자 수도 지운 뒤에 센다. 서버처럼 이모지 하나를 한 자로 센다
+const length = computed(() => textLength(props.modelValue.trim()))
 const remaining = computed(() => MAX_MESSAGE_LENGTH - length.value)
 const over = computed(() => remaining.value < 0)
 const blank = computed(() => props.modelValue.trim().length === 0)
 
 const reason = computed(() => {
   if (props.readOnly) return '대화가 끝난 방이라 메시지를 보낼 수 없어요.'
+  if (props.blockedReason) return props.blockedReason
   if (props.connection === 'connected') return ''
   if (props.connection === 'connecting') return '연결하는 중이에요. 연결되면 보낼 수 있어요.'
   return '연결이 끊겨 지금은 보낼 수 없어요. 다시 연결되면 보낼 수 있어요.'
@@ -60,6 +64,8 @@ function onInput(e) {
   emit('update:modelValue', e.target.value)
   resize()
 }
+
+onMounted(resize) // 남겨 둔 초안이 여러 줄일 수 있다
 
 // 부모가 값을 비우거나(보낸 뒤) 되돌리면(실패) 높이를 맞춘다
 watch(
@@ -102,12 +108,17 @@ defineExpose({ focus: () => textarea.value?.focus() })
 
 <template>
   <form class="composer" @submit.prevent="submit">
-    <p v-if="reason" :id="reasonId" class="composer__reason">{{ reason }}</p>
+    <!-- 바깥 상자는 늘 두어 막히는 순간 보조기기가 이유를 읽게 한다 -->
+    <div class="composer__status" role="status">
+      <p v-if="reason" :id="reasonId" class="composer__reason">{{ reason }}</p>
+    </div>
 
     <div v-if="upload" class="composer__upload">
       <!-- 시작만 알린다. 진행률은 progress 요소가 따로 가진다(숫자가 바뀔 때마다 읽지 않게). -->
       <p class="composer__upload-text">
-        <span role="status">{{ upload.name }} 올리는 중</span>
+        <span class="composer__uploading" role="status">
+          <span class="composer__upload-name" :title="upload.name">{{ upload.name }}</span> 올리는 중
+        </span>
         <span class="composer__percent" aria-hidden="true">{{ uploadPercent }}%</span>
       </p>
       <progress class="composer__progress" max="100" :value="uploadPercent" aria-label="올리기 진행률"></progress>
@@ -120,6 +131,7 @@ defineExpose({ focus: () => textarea.value?.focus() })
         class="composer__attach"
         :aria-disabled="canAttach ? undefined : 'true'"
         aria-label="파일 첨부"
+        :aria-describedby="reason ? reasonId : undefined"
         @click="openPicker"
       >
         <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
@@ -169,6 +181,7 @@ defineExpose({ focus: () => textarea.value?.focus() })
         class="composer__send"
         :aria-disabled="canSend ? undefined : 'true'"
         :aria-busy="sending ? 'true' : undefined"
+        :aria-describedby="reason ? reasonId : undefined"
         @click="onSendClick"
       >
         {{ sending ? '보내는 중' : '보내기' }}
@@ -182,9 +195,13 @@ defineExpose({ focus: () => textarea.value?.focus() })
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 16px calc(12px + var(--safe-bottom, 0px)); /* --safe-bottom은 화면을 덮을 때만 ChatRoomView가 정한다 */
   border-top: 1px solid var(--c-line);
   background: var(--c-white);
+}
+
+.composer__status:empty {
+  display: none;
 }
 
 .composer__reason {
@@ -207,10 +224,25 @@ defineExpose({ focus: () => textarea.value?.focus() })
   flex: 1 1 200px;
   display: flex;
   gap: 8px;
-  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* 긴 이름이 여러 줄이 되면 대화가 가려진다 */
+.composer__uploading {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.composer__upload-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .composer__percent {
+  flex: 0 0 auto;
   font-weight: 700;
 }
 
@@ -316,5 +348,45 @@ defineExpose({ focus: () => textarea.value?.focus() })
 .composer__send[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+/* 화면을 크게 확대한 폭. 입력칸이 한 줄을 다 쓰고 버튼은 그 아래에 둔다 */
+@media (max-width: 280px) {
+  .composer__row {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .composer__field {
+    order: -1;
+    flex-basis: 100%;
+  }
+}
+
+/* 가로로 눕힌 휴대폰에 자판이 뜬 높이. ChatRoomView의 같은 조건과 함께 대화가 보일 자리를 남긴다 */
+@media (max-height: 320px) {
+  .composer {
+    gap: 4px;
+    padding-block: 4px calc(4px + var(--safe-bottom, 0px));
+  }
+
+  .composer__attach,
+  .composer__send {
+    height: var(--tap);
+  }
+
+  .composer__attach {
+    width: var(--tap);
+  }
+
+  .composer__input {
+    min-height: var(--tap);
+    padding-block: 9px;
+  }
+
+  /* 보조기기는 aria-describedby로 계속 읽는다. 한도를 넘으면 다시 보인다 */
+  .composer__count:not(.is-over) {
+    display: none;
+  }
 }
 </style>

@@ -21,6 +21,9 @@ function byRecent(a, b) {
   return compareIds(b.roomId, a.roomId)
 }
 
+/** 로그인하거나 구독되며 읽은 목록을 목록 화면이 다시 읽지 않고 쓰는 시간 */
+const LOGIN_READ_MS = 5000
+
 export function sortRooms(list) {
   return [...list].sort(byRecent)
 }
@@ -60,7 +63,13 @@ export const useChatStore = defineStore('chat', () => {
   let loadSeq = 0
   /** 목록을 읽는 동안 실시간으로 받은 방. 응답이 이보다 오래됐으면 다시 덮는다 */
   let pendingUpdates = null
+  /** 목록을 읽는 동안 나간 방. 나가기 전에 출발한 응답이 되살리지 못하게 뺀다 */
+  const removedWhileLoading = new Set()
   let stopUpdates = null
+  /** 로그인하거나 구독되며 목록을 읽기 시작한 때. 그 뒤 다시 읽어야 알 수 있는 변화가 생길 수 있으면 0 */
+  let loginReadAt = 0
+  /** 방별로 쓰던 글 roomId → {memberId, text}. 메모리에만 두고, 쓴 회원에게만 돌려준다 */
+  const drafts = new Map()
 
   /** @param {string} roomId */
   function roomById(roomId) {
@@ -94,6 +103,20 @@ export const useChatStore = defineStore('chat', () => {
     const id = String(roomId)
     rooms.value = rooms.value.filter((r) => r.roomId !== id)
     pendingUpdates?.delete(id)
+    if (pendingUpdates) removedWhileLoading.add(id)
+    drafts.delete(id)
+  }
+
+  /** 빈 글이면 지운다. */
+  function saveDraft(memberId, roomId, text) {
+    if (memberId && text.trim()) drafts.set(String(roomId), { memberId: String(memberId), text })
+    else drafts.delete(String(roomId))
+  }
+
+  /** @returns {string} 이 회원이 이 방에 쓰던 글. 없으면 '' */
+  function draftOf(memberId, roomId) {
+    const saved = drafts.get(String(roomId))
+    return saved && saved.memberId === String(memberId) ? saved.text : ''
   }
 
   /** 방 목록을 (다시) 읽는다. 마지막 요청의 결과만 반영한다. */
@@ -102,10 +125,12 @@ export const useChatStore = defineStore('chat', () => {
     const owner = userId
     loading.value = true
     pendingUpdates = new Map()
+    removedWhileLoading.clear()
     try {
       const list = await getRooms()
       if (seq !== loadSeq || owner !== userId) return
       const snapshot = new Map((Array.isArray(list) ? list : []).map((r) => [String(r.roomId), { ...r, roomId: String(r.roomId) }]))
+      for (const id of removedWhileLoading) snapshot.delete(id)
       // 읽는 동안 받은 실시간 정보가 응답보다 새것이면 그것을 쓴다
       for (const [id, r] of pendingUpdates) {
         const s = snapshot.get(id)
@@ -124,8 +149,18 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /** 아직 읽지 않았으면 읽는다(채팅방에 바로 들어온 경우). */
+  /**
+   * 목록 화면에 들어올 때 최신 목록을 읽는다. 로그인하거나 구독되며 읽는 중이거나 막 읽은 목록은 다시 읽지 않는다.
+   * 대화방에 들어갔거나(읽음, 나가기) 실시간 구독이 거부됐으면 가진 목록이 옛 값일 수 있으므로 읽는다.
+   */
+  function refreshRooms() {
+    const reuse = loginReadAt && !error.value && Date.now() - loginReadAt < LOGIN_READ_MS
+    return reuse ? Promise.resolve() : loadRooms()
+  }
+
+  /** 대화방에 들어올 때 아직 읽지 않았으면 읽는다. */
   function ensureRooms() {
+    loginReadAt = 0
     if (!loaded.value && !loading.value) return loadRooms()
     return Promise.resolve()
   }
@@ -143,6 +178,8 @@ export const useChatStore = defineStore('chat', () => {
     error.value = null
     updatesError.value = null
     pendingUpdates = null
+    loginReadAt = 0
+    drafts.clear()
   }
 
   /**
@@ -161,17 +198,19 @@ export const useChatStore = defineStore('chat', () => {
       return
     }
     chatSocket.start()
-    let subscribedOnce = false
     stopUpdates = chatSocket.subscribe(userUpdatesDestination(next), onRoomUpdate, {
       onError: (code) => {
-        if (userId === next) updatesError.value = code || 'UNKNOWN'
+        if (userId !== next) return
+        updatesError.value = code || 'UNKNOWN'
+        loginReadAt = 0
       },
-      // 재연결 사이에 놓친 갱신이 있을 수 있으므로 다시 구독할 때 목록을 새로 읽는다
+      // 구독하기 전(첫 읽기와 구독 사이, 재연결 사이)에 온 갱신은 놓치므로 구독할 때마다 목록을 새로 읽는다
       onSubscribed: () => {
-        if (subscribedOnce) loadRooms()
-        subscribedOnce = true
+        if (loginReadAt) loginReadAt = Date.now()
+        loadRooms()
       },
     })
+    loginReadAt = Date.now()
     loadRooms()
   }
 
@@ -199,7 +238,10 @@ export const useChatStore = defineStore('chat', () => {
     roomById,
     upsertRoom,
     removeRoom,
+    saveDraft,
+    draftOf,
     loadRooms,
+    refreshRooms,
     ensureRooms,
     setUser,
     bindToAuth,
