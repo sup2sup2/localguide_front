@@ -2,6 +2,7 @@
 // 근처에 함께 갈 곳. 고른 곳을 지금 장소와 함께 코스 만들기로 넘긴다.
 import { computed, ref, watch } from 'vue'
 import BaseButton from '@/components/common/BaseButton.vue'
+import NoPhoto from '@/components/common/NoPhoto.vue'
 import { contentTypeName } from '@/utils/contentTypes'
 import { formatDistance } from '@/utils/format'
 
@@ -31,7 +32,7 @@ function toggle(id) {
   picked.value = picked.value.includes(id) ? picked.value.filter((p) => p !== id) : [...picked.value, id]
 }
 
-/** 받지 못한 사진 주소. 깨진 그림 대신 색 바탕만 보인다 */
+/** 받지 못한 사진 주소. 깨진 그림 대신 "사진 없음"을 보인다 */
 const failed = ref(new Set())
 function drop(url) {
   failed.value = new Set(failed.value).add(url)
@@ -60,6 +61,7 @@ const courseLink = computed(() => ({ path: '/courses/new', query: { spotId: [pro
                 referrerpolicy="no-referrer"
                 @error="drop(near.firstImage)"
               />
+              <NoPhoto v-else />
             </span>
             <span class="nearby__name">{{ near.title }}</span>
           </RouterLink>
